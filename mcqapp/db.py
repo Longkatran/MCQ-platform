@@ -1,0 +1,328 @@
+"""Lưu trữ SQLite: sách, câu hỏi, lượt làm bài, trạng thái ôn tập."""
+from __future__ import annotations
+
+import hashlib
+import json
+import random
+import sqlite3
+from datetime import datetime
+from pathlib import Path
+
+from . import srs
+from .models import ParsedQuestion
+
+DEFAULT_DB = Path(__file__).resolve().parent.parent / "data" / "mcq.db"
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS books (
+    id INTEGER PRIMARY KEY,
+    title TEXT NOT NULL,
+    filename TEXT,
+    method TEXT,
+    imported_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS questions (
+    id INTEGER PRIMARY KEY,
+    book_id INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+    chapter TEXT NOT NULL DEFAULT '',
+    topic TEXT NOT NULL DEFAULT '',
+    number INTEGER,
+    stem TEXT NOT NULL,
+    options_json TEXT NOT NULL,
+    answer_json TEXT NOT NULL,
+    explanation TEXT NOT NULL DEFAULT '',
+    page INTEGER,
+    flagged INTEGER NOT NULL DEFAULT 0,
+    note TEXT NOT NULL DEFAULT '',
+    content_hash TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE (book_id, content_hash)
+);
+CREATE INDEX IF NOT EXISTS idx_questions_book ON questions(book_id, chapter);
+CREATE TABLE IF NOT EXISTS sessions (
+    id INTEGER PRIMARY KEY,
+    mode TEXT NOT NULL,
+    started_at TEXT NOT NULL,
+    finished_at TEXT,
+    n_questions INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS attempts (
+    id INTEGER PRIMARY KEY,
+    question_id INTEGER NOT NULL REFERENCES questions(id) ON DELETE CASCADE,
+    session_id INTEGER REFERENCES sessions(id) ON DELETE SET NULL,
+    chosen_json TEXT NOT NULL,
+    is_correct INTEGER NOT NULL,
+    seconds REAL,
+    answered_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_attempts_q ON attempts(question_id, answered_at);
+CREATE INDEX IF NOT EXISTS idx_attempts_time ON attempts(answered_at);
+CREATE TABLE IF NOT EXISTS review (
+    question_id INTEGER PRIMARY KEY REFERENCES questions(id) ON DELETE CASCADE,
+    box INTEGER NOT NULL,
+    due_at TEXT NOT NULL,
+    last_seen TEXT NOT NULL,
+    lapses INTEGER NOT NULL DEFAULT 0
+);
+"""
+
+
+def now() -> datetime:
+    return datetime.now().replace(microsecond=0)
+
+
+def connect(path: str | Path = DEFAULT_DB) -> sqlite3.Connection:
+    path = Path(path)
+    if str(path) != ":memory:":
+        path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(path), check_same_thread=False)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    conn.executescript(SCHEMA)
+    return conn
+
+
+# ---------------- sách & câu hỏi ----------------
+
+def _hash(q: ParsedQuestion) -> str:
+    key = json.dumps([q.chapter, q.number, q.stem, [(o.label, o.text) for o in q.options]], ensure_ascii=False)
+    return hashlib.sha1(key.encode()).hexdigest()
+
+
+def add_book(conn, title: str, filename: str, method: str, questions: list[ParsedQuestion]) -> tuple[int, int]:
+    """Lưu sách và câu hỏi. Trả về (book_id, số câu đã thêm)."""
+    with conn:
+        cur = conn.execute(
+            "INSERT INTO books(title, filename, method, imported_at) VALUES (?,?,?,?)",
+            (title, filename, method, now().isoformat()),
+        )
+        book_id = cur.lastrowid
+        added = 0
+        for q in questions:
+            cur = conn.execute(
+                """INSERT OR IGNORE INTO questions
+                   (book_id, chapter, topic, number, stem, options_json, answer_json, explanation, page, content_hash, created_at)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+                (
+                    book_id,
+                    q.chapter.strip() or "(Không rõ chương)",
+                    q.topic.strip(),
+                    q.number,
+                    q.stem,
+                    json.dumps([{"label": o.label, "text": o.text} for o in q.options], ensure_ascii=False),
+                    json.dumps(q.answer),
+                    q.explanation,
+                    q.page,
+                    _hash(q),
+                    now().isoformat(),
+                ),
+            )
+            added += cur.rowcount
+    return book_id, added
+
+
+def list_books(conn) -> list[sqlite3.Row]:
+    return conn.execute(
+        """SELECT b.*, COUNT(q.id) AS n_questions
+           FROM books b LEFT JOIN questions q ON q.book_id = b.id
+           GROUP BY b.id ORDER BY b.imported_at DESC"""
+    ).fetchall()
+
+
+def rename_book(conn, book_id: int, title: str) -> None:
+    with conn:
+        conn.execute("UPDATE books SET title=? WHERE id=?", (title, book_id))
+
+
+def delete_book(conn, book_id: int) -> None:
+    with conn:
+        conn.execute("DELETE FROM books WHERE id=?", (book_id,))
+
+
+def question_dict(row: sqlite3.Row) -> dict:
+    d = dict(row)
+    d["options"] = json.loads(d.pop("options_json"))
+    d["answer"] = json.loads(d.pop("answer_json"))
+    labels = {o["label"] for o in d["options"]}
+    d["has_answer"] = bool(d["answer"]) and all(a in labels for a in d["answer"])
+    return d
+
+
+QUESTION_SELECT = """
+SELECT q.*, b.title AS book_title, r.box, r.due_at, r.last_seen, r.lapses,
+       (SELECT COUNT(*) FROM attempts a WHERE a.question_id = q.id) AS n_attempts,
+       (SELECT COUNT(*) FROM attempts a WHERE a.question_id = q.id AND a.is_correct = 0) AS n_wrong
+FROM questions q
+JOIN books b ON b.id = q.book_id
+LEFT JOIN review r ON r.question_id = q.id
+"""
+
+
+def get_question(conn, qid: int) -> dict | None:
+    row = conn.execute(QUESTION_SELECT + " WHERE q.id = ?", (qid,)).fetchone()
+    return question_dict(row) if row else None
+
+
+def find_questions(
+    conn,
+    book_ids: list[int] | None = None,
+    chapters: list[str] | None = None,
+    search: str = "",
+    only_flagged: bool = False,
+    only_missing_answer: bool = False,
+) -> list[dict]:
+    where, params = [], []
+    if book_ids:
+        where.append(f"q.book_id IN ({','.join('?' * len(book_ids))})")
+        params += book_ids
+    if chapters:
+        where.append(f"q.chapter IN ({','.join('?' * len(chapters))})")
+        params += chapters
+    if search:
+        where.append("(q.stem LIKE ? OR q.options_json LIKE ? OR q.explanation LIKE ?)")
+        params += [f"%{search}%"] * 3
+    if only_flagged:
+        where.append("q.flagged = 1")
+    sql = QUESTION_SELECT + (" WHERE " + " AND ".join(where) if where else "") + " ORDER BY q.book_id, q.id"
+    rows = [question_dict(r) for r in conn.execute(sql, params).fetchall()]
+    if only_missing_answer:
+        rows = [r for r in rows if not r["has_answer"]]
+    return rows
+
+
+def update_question(conn, qid: int, *, stem: str, options: list[dict], answer: list[str], explanation: str,
+                    chapter: str, topic: str, note: str) -> None:
+    with conn:
+        conn.execute(
+            """UPDATE questions SET stem=?, options_json=?, answer_json=?, explanation=?, chapter=?, topic=?, note=?
+               WHERE id=?""",
+            (stem, json.dumps(options, ensure_ascii=False), json.dumps(sorted(answer)), explanation,
+             chapter, topic, note, qid),
+        )
+
+
+def set_flag(conn, qid: int, flagged: bool) -> None:
+    with conn:
+        conn.execute("UPDATE questions SET flagged=? WHERE id=?", (int(flagged), qid))
+
+
+def delete_question(conn, qid: int) -> None:
+    with conn:
+        conn.execute("DELETE FROM questions WHERE id=?", (qid,))
+
+
+def chapters(conn, book_ids: list[int] | None = None) -> list[str]:
+    sql = "SELECT chapter, MIN(id) AS first FROM questions"
+    params: list = []
+    if book_ids:
+        sql += f" WHERE book_id IN ({','.join('?' * len(book_ids))})"
+        params = list(book_ids)
+    sql += " GROUP BY chapter ORDER BY first"
+    return [r["chapter"] for r in conn.execute(sql, params).fetchall()]
+
+
+# ---------------- làm bài & ôn tập ----------------
+
+def start_session(conn, mode: str, n_questions: int) -> int:
+    with conn:
+        return conn.execute(
+            "INSERT INTO sessions(mode, started_at, n_questions) VALUES (?,?,?)", (mode, now().isoformat(), n_questions)
+        ).lastrowid
+
+
+def finish_session(conn, session_id: int) -> None:
+    with conn:
+        conn.execute("UPDATE sessions SET finished_at=? WHERE id=?", (now().isoformat(), session_id))
+
+
+def record_attempt(conn, qid: int, chosen: list[str], is_correct: bool, seconds: float | None,
+                   session_id: int | None, at: datetime | None = None) -> tuple[int, datetime]:
+    at = at or now()
+    row = conn.execute("SELECT box, lapses FROM review WHERE question_id=?", (qid,)).fetchone()
+    box, due = srs.next_state(row["box"] if row else None, is_correct, at)
+    lapses = (row["lapses"] if row else 0) + (0 if is_correct else 1)
+    with conn:
+        conn.execute(
+            "INSERT INTO attempts(question_id, session_id, chosen_json, is_correct, seconds, answered_at) VALUES (?,?,?,?,?,?)",
+            (qid, session_id, json.dumps(sorted(chosen)), int(is_correct), seconds, at.isoformat()),
+        )
+        conn.execute(
+            """INSERT INTO review(question_id, box, due_at, last_seen, lapses) VALUES (?,?,?,?,?)
+               ON CONFLICT(question_id) DO UPDATE SET box=excluded.box, due_at=excluded.due_at,
+                   last_seen=excluded.last_seen, lapses=excluded.lapses""",
+            (qid, box, due.isoformat(), at.isoformat(), lapses),
+        )
+    return box, due
+
+
+PRACTICE_MODES = {
+    "smart": "Thông minh (đến hạn ôn → câu hay sai → câu mới)",
+    "due": "Ôn tập câu đến hạn",
+    "weak": "Tập trung điểm yếu",
+    "new": "Câu mới chưa làm",
+    "wrong": "Làm lại câu đã sai",
+    "flagged": "Câu đã đánh dấu",
+    "random": "Ngẫu nhiên",
+    "exam": "Thi thử (chấm điểm cuối bài)",
+}
+
+
+def pick_questions(conn, mode: str, n: int, book_ids: list[int] | None = None,
+                   chapter_filter: list[str] | None = None, weak_chapters: list[str] | None = None,
+                   seed: int | None = None) -> list[int]:
+    rng = random.Random(seed)
+    pool = [q for q in find_questions(conn, book_ids=book_ids, chapters=chapter_filter) if q["has_answer"]]
+    t = now().isoformat()
+    due = [q for q in pool if q["due_at"] and q["due_at"] <= t]
+    new = [q for q in pool if q["box"] is None]
+    wrong = [q for q in pool if q["n_wrong"]]
+
+    def ids(qs):
+        return [q["id"] for q in qs]
+
+    if mode == "due":
+        due.sort(key=lambda q: (q["box"], q["due_at"]))
+        chosen = ids(due[:n])
+    elif mode == "new":
+        chosen = ids(new[:n])  # theo thứ tự trong sách
+    elif mode == "wrong":
+        wrong.sort(key=lambda q: (-(q["n_wrong"] / max(q["n_attempts"], 1)), q["box"] or 0))
+        chosen = ids(wrong[:n])
+    elif mode == "flagged":
+        chosen = ids([q for q in pool if q["flagged"]][:n])
+    elif mode == "weak":
+        weak = set(weak_chapters or [])
+        def score(q):
+            s = 0.0
+            if q["chapter"] in weak:
+                s += 2
+            if q["n_attempts"]:
+                s += 3 * q["n_wrong"] / q["n_attempts"]
+            if q["box"] is not None and q["box"] < 2:
+                s += 1
+            if q["due_at"] and q["due_at"] <= t:
+                s += 1
+            return s + rng.random() * 0.5
+        cands = [q for q in pool if q["chapter"] in weak or q["n_wrong"]] or pool
+        chosen = ids(sorted(cands, key=score, reverse=True)[:n])
+    elif mode == "smart":
+        due.sort(key=lambda q: (q["box"], q["due_at"]))
+        chosen = ids(due[:n])
+        if len(chosen) < n:
+            rest = [q for q in wrong if q["id"] not in chosen and (q["box"] or 0) < srs.MASTERED_BOX]
+            chosen += ids(rest[: n - len(chosen)])
+        if len(chosen) < n:
+            chosen += [i for i in ids(new) if i not in chosen][: n - len(chosen)]
+        rng.shuffle(chosen)
+    else:  # random, exam
+        chosen = ids(rng.sample(pool, min(n, len(pool))))
+    return chosen
+
+
+def export_json(conn, book_ids: list[int] | None = None) -> str:
+    qs = find_questions(conn, book_ids=book_ids)
+    out = [
+        {k: q[k] for k in ("book_title", "chapter", "topic", "number", "stem", "options", "answer", "explanation", "page")}
+        for q in qs
+    ]
+    return json.dumps({"questions": out}, ensure_ascii=False, indent=2)

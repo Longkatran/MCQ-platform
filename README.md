@@ -1,0 +1,95 @@
+# Luyện trắc nghiệm từ sách
+
+Thả file sách (PDF, Word, TXT) đã có sẵn câu hỏi trắc nghiệm, đáp án và lời giải vào ứng dụng.
+Ứng dụng tự tạo ngân hàng câu hỏi để bạn luyện tập, theo dõi tiến độ và chỉ ra phần nào
+**cần cải thiện**, phần nào **cần ôn tập**.
+
+## Tính năng
+
+| Mục | Làm gì |
+|---|---|
+| 📥 **Nhập sách** | Đọc PDF / DOCX / TXT / MD / JSON. Tách chương, câu hỏi, phương án, đáp án, lời giải. Xem trước trước khi lưu. |
+| ✍️ **Luyện tập** | 8 chế độ: Thông minh, Ôn câu đến hạn, Tập trung điểm yếu, Câu mới, Làm lại câu sai, Câu đã đánh dấu, Ngẫu nhiên, Thi thử. Hiện đáp án và lời giải ngay sau mỗi câu (trừ Thi thử). Hỗ trợ câu nhiều đáp án. |
+| 📊 **Tổng quan** | Số câu đã làm/thành thạo, độ chính xác, chuỗi ngày học, gợi ý việc nên làm hôm nay, tình trạng từng chương. |
+| 🔎 **Phân tích** | Độ chính xác gần đây theo chương/chủ đề, xếp loại 🔴 Cần cải thiện / 🟠 Cần ôn tập / 🟢 Vững, xu hướng theo ngày, những câu hay sai nhất. |
+| 📚 **Ngân hàng câu hỏi** | Tìm kiếm, sửa câu hỏi/đáp án/lời giải, đánh dấu, xóa; quản lý sách; xuất JSON. |
+
+### Hai cách đọc sách
+
+1. **Tự động theo định dạng** (miễn phí, offline): nhận ra các kiểu trình bày phổ biến:
+   `Câu 1.` / `1.` / `Question 1:`; phương án `A.` `B)` `c.` (mỗi dòng một phương án hoặc chung một dòng);
+   đáp án `Đáp án: B`, `ĐA: B`, `Answer: B`, phương án đánh dấu `*`; lời giải `Giải thích:` / `Lời giải:`;
+   bảng đáp án ở cuối chương hoặc cuối sách (`1.A 2.C ...`, `Câu 1: B. Vì ...`, bảng 2 hàng số/chữ);
+   sách 2 cột.
+2. **AI Claude**: cho PDF scan, sách có hình, bố cục phức tạp. Claude đọc trực tiếp từng đoạn 8 trang PDF và
+   trả về dữ liệu có cấu trúc, kèm *chủ đề* cho từng câu (để phân tích chi tiết hơn chương).
+   Ứng dụng hiện chi phí ước tính trước khi chạy (Opus 5.5: khoảng $3 cho mỗi 100 trang, tùy độ dày chữ).
+
+### Cách tính "cần cải thiện" và "cần ôn tập"
+
+- Mỗi câu theo **lịch lặp lại ngắt quãng** (hệ hộp Leitner). Trả lời đúng thì câu được hẹn ôn lại sau
+  1 → 3 → 7 → 16 → 35 ngày. Trả lời sai thì câu quay về đầu và phải ôn lại ngay.
+  Câu ở hộp 4–5 được tính là **thành thạo**.
+- **Cần cải thiện** 🔴: tỉ lệ đúng trong 20 lượt gần nhất của chương dưới 60% (khi đã làm ít nhất 5 lượt),
+  nghĩa là bạn chưa nắm phần này.
+- **Cần ôn tập** 🟠: nhiều câu đến hạn ôn, hoặc 14 ngày trở lên chưa luyện,
+  nghĩa là bạn từng biết nhưng có nguy cơ quên.
+- Các chương được xếp theo **điểm ưu tiên** (tỉ lệ sai gần đây, số câu đến hạn, phần chưa làm, mức thành thạo),
+  và chế độ *Thông minh* / *Tập trung điểm yếu* dựa vào đó để chọn câu.
+
+Các ngưỡng nằm ở đầu file `mcqapp/analytics.py` và `mcqapp/srs.py` nếu bạn muốn chỉnh.
+
+## Cài đặt và chạy
+
+Cần Python 3.10 trở lên.
+
+```bash
+pip install -r requirements.txt
+```
+
+```bash
+streamlit run app.py
+```
+
+Trình duyệt sẽ mở `http://localhost:8501`. Dữ liệu lưu trong `data/mcq.db` (SQLite), hãy sao lưu file này.
+Muốn dùng file khác thì đặt biến môi trường `MCQ_DB=/đường/dẫn/khác.db`.
+
+Thử ngay với sách mẫu: vào **Nhập sách**, chọn `samples/sach_mau.txt`.
+
+### Bật chế độ AI (tùy chọn)
+
+Đăng nhập tài khoản Claude Console (khác tài khoản claude.ai) bằng trình duyệt:
+
+```bash
+ant auth login
+```
+
+Hoặc đặt biến môi trường `ANTHROPIC_API_KEY` bằng khóa API lấy từ Claude Console. Sau đó khởi động lại ứng dụng.
+
+## Cấu trúc mã
+
+```
+app.py                      điều hướng các trang (Streamlit)
+mcqapp/
+  importers/
+    readers.py              đọc chữ từ PDF (xử lý 2 cột) / DOCX / TXT
+    rule_parser.py          tách câu hỏi theo quy tắc
+    ai_parser.py            tách câu hỏi bằng Claude (structured output)
+    merge.py                ghép bảng đáp án/lời giải tách rời vào câu hỏi, lọc câu trùng
+  db.py                     SQLite: sách, câu hỏi, lượt làm, lịch ôn; chọn câu cho từng chế độ
+  srs.py                    lặp lại ngắt quãng (Leitner)
+  analytics.py              thống kê, xếp loại chương, gợi ý
+  ui/                       các trang giao diện
+tests/                      kiểm thử (pytest)
+```
+
+Chạy kiểm thử:
+
+```bash
+pytest
+```
+
+## Tham khảo
+
+- [serhanylmz/mcq](https://github.com/serhanylmz/mcq): ý tưởng đọc PDF bằng mô hình thị giác theo từng trang, xử lý câu không hợp lệ.
+- [khushikumarigupta14/pdf-mcq-extractor](https://github.com/khushikumarigupta14/pdf-mcq-extractor): ý tưởng tách câu hỏi bằng regex và ghép với "Answer Sheet" ở cuối file.

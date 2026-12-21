@@ -1,0 +1,115 @@
+"""Ghép đáp án / lời giải nằm ở phần riêng (cuối chương, cuối sách) vào đúng câu hỏi."""
+from __future__ import annotations
+
+import re
+from collections import defaultdict
+
+from ..models import AnswerEntry, ParsedQuestion, ParseResult
+
+
+def _norm_chapter(ch: str) -> str:
+    """'Chương 1: Tim mạch' và 'CHƯƠNG 1' đều thành 'chương 1'."""
+    ch = ch.strip().lower()
+    m = re.match(r"^(\S+\s+[0-9ivxlc]+)", ch)
+    return m.group(1) if m else ch
+
+
+def merge_answers(result: ParseResult) -> ParseResult:
+    questions = result.questions
+    entries = result.answer_entries
+    if not entries:
+        return _finalize(result)
+
+    used: set[int] = set()
+
+    def apply(q: ParsedQuestion, idx: int) -> None:
+        e = entries[idx]
+        if not q.answer:
+            q.answer = list(e.answer)
+        if e.explanation and not q.explanation:
+            q.explanation = e.explanation
+        used.add(idx)
+
+    # 1) Khớp theo (chương, số câu)
+    by_chapter: dict[tuple[str, int], list[int]] = defaultdict(list)
+    for idx, e in enumerate(entries):
+        if e.chapter:
+            by_chapter[(_norm_chapter(e.chapter), e.number)].append(idx)
+    pending: list[ParsedQuestion] = []
+    for q in questions:
+        if q.number is None:
+            continue
+        cands = [k for k in by_chapter.get((_norm_chapter(q.chapter), q.number), []) if k not in used]
+        if q.chapter and cands:
+            apply(q, cands[0])
+        else:
+            pending.append(q)
+
+    # 2) Khớp theo số câu nếu số câu là duy nhất trong cả sách
+    q_count: dict[int, int] = defaultdict(int)
+    for q in questions:
+        if q.number is not None:
+            q_count[q.number] += 1
+    e_by_num: dict[int, list[int]] = defaultdict(list)
+    for idx, e in enumerate(entries):
+        if idx not in used:
+            e_by_num[e.number].append(idx)
+    still: list[ParsedQuestion] = []
+    for q in pending:
+        cands = e_by_num.get(q.number, [])
+        if q_count[q.number] == 1 and len(cands) == 1 and cands[0] not in used:
+            apply(q, cands[0])
+        else:
+            still.append(q)
+
+    # 3) Khớp theo thứ tự các đợt đánh số (đợt câu hỏi thứ k ↔ đợt đáp án thứ k)
+    if still:
+        q_sections: dict[int, dict[int, ParsedQuestion]] = defaultdict(dict)
+        for q in questions:
+            if q.number is not None:
+                q_sections[q.section][q.number] = q
+        e_sections: dict[int, dict[int, int]] = defaultdict(dict)
+        for idx, e in enumerate(entries):
+            e_sections[e.section][e.number] = idx
+        q_keys, e_keys = sorted(q_sections), sorted(e_sections)
+        if len(q_keys) == len(e_keys):
+            still_ids = {id(q) for q in still}
+            for qk, ek in zip(q_keys, e_keys):
+                for num, q in q_sections[qk].items():
+                    idx = e_sections[ek].get(num)
+                    if id(q) in still_ids and idx is not None and idx not in used:
+                        apply(q, idx)
+
+    unused = len(entries) - len(used)
+    if unused:
+        result.warnings.append(f"{unused} dòng đáp án không ghép được với câu hỏi nào.")
+    return _finalize(result)
+
+
+def _finalize(result: ParseResult) -> ParseResult:
+    for q in result.questions:
+        labels = {o.label for o in q.options}
+        bad = [a for a in q.answer if a not in labels]
+        if bad:
+            result.warnings.append(
+                f"Câu {q.number} ({q.chapter or 'không rõ chương'}): đáp án {', '.join(bad)} không có trong các phương án."
+            )
+    missing = result.n_missing_answer
+    if missing:
+        result.warnings.append(f"{missing} câu chưa có đáp án — sửa trong mục Ngân hàng câu hỏi trước khi luyện.")
+    return result
+
+
+def dedupe(questions: list[ParsedQuestion]) -> list[ParsedQuestion]:
+    """Bỏ câu trùng (xảy ra khi các đoạn AI đọc chồng lên nhau). Giữ bản đầy đủ hơn."""
+    out: dict[tuple, ParsedQuestion] = {}
+    for q in questions:
+        key = (_norm_chapter(q.chapter), q.number, re.sub(r"\W+", "", q.stem.lower())[:80])
+        prev = out.get(key)
+        if prev is None or _richness(q) > _richness(prev):
+            out[key] = q
+    return list(out.values())
+
+
+def _richness(q: ParsedQuestion) -> int:
+    return len(q.stem) + sum(len(o.text) for o in q.options) + len(q.explanation) + (100 if q.answer else 0)
