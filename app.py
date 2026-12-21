@@ -1,9 +1,12 @@
 """Ứng dụng luyện trắc nghiệm từ sách. Chạy: streamlit run app.py"""
 import streamlit as st
 
-from mcqapp.ui import analytics_page, bank, dashboard, import_page, practice
+from mcqapp.ui import analytics_page, auth, bank, dashboard, import_page, practice
 
 st.set_page_config(page_title="Luyện trắc nghiệm", page_icon="📘", layout="wide")
+
+if not auth.require_login():
+    st.stop()
 
 pages = {
     "dashboard": st.Page(dashboard.render, title="Tổng quan", icon="📊", default=True),

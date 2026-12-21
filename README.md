@@ -56,6 +56,15 @@ Muốn dùng file khác thì đặt biến môi trường `MCQ_DB=/đường/d�
 
 Thử ngay với sách mẫu: vào **Nhập sách**, chọn `samples/sach_mau.txt`.
 
+### Đặt mật khẩu đăng nhập
+
+Ứng dụng chỉ cho vào khi nhập đúng mật khẩu `APP_PASSWORD` (nhập sai 5 lần thì bị khóa 60 giây).
+Nếu không đặt mật khẩu, ai mở được trang cũng vào được: chỉ nên để trống khi chạy trên máy riêng.
+
+- **Streamlit Community Cloud**: App settings → **Secrets**, thêm dòng `APP_PASSWORD = "mật khẩu của bạn"`.
+- **Trên máy**: tạo file `.streamlit/secrets.toml` (file này không bị đưa lên GitHub) với cùng dòng trên,
+  hoặc đặt biến môi trường `APP_PASSWORD`.
+
 ### Bật chế độ AI (tùy chọn)
 
 Đăng nhập tài khoản Claude Console (khác tài khoản claude.ai) bằng trình duyệt:
