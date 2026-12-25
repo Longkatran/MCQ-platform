@@ -6,7 +6,7 @@ import pandas as pd
 import streamlit as st
 
 from .. import db
-from ..importers import SUPPORTED_EXTENSIONS, parse_json, parse_with_ai, parse_with_rules
+from ..importers import SUPPORTED_EXTENSIONS, parse_json, parse_with_ai, parse_with_rules, pdf_page_count
 from .common import get_conn, has_claude_credentials
 
 AI_MODELS = {
@@ -36,17 +36,36 @@ def render():
             "Cách đọc sách",
             ["rules", "ai"],
             format_func={
-                "rules": "Tự động theo định dạng (miễn phí, offline, nhanh)",
-                "ai": "Dùng AI Claude (cho sách phức tạp, PDF scan, có hình) — tốn phí API",
+                "rules": "Tự động theo định dạng (miễn phí; PDF scan được nhận dạng chữ bằng OCR)",
+                "ai": "Dùng AI Claude (cho sách bố cục phức tạp, có hình) — tốn phí API",
             }.get,
             horizontal=False,
         )
+        page_range, ocr_lang = None, "eng+vie"
+        if up.name.lower().endswith(".pdf"):
+            n_pages = pdf_page_count(data)
+            c1, c2, c3 = st.columns([1, 1, 2])
+            p_from = c1.number_input("Từ trang", 1, n_pages, 1)
+            p_to = c2.number_input("Đến trang", 1, n_pages, n_pages)
+            if p_to < p_from:
+                st.error("“Đến trang” phải lớn hơn hoặc bằng “Từ trang”.")
+                return
+            page_range = (int(p_from), int(p_to))
+            if method == "rules":
+                ocr_lang = c3.selectbox(
+                    "Ngôn ngữ sách (cho OCR trang scan)", ["eng+vie", "vie", "eng"],
+                    format_func={"eng+vie": "Tiếng Việt và Anh", "vie": "Tiếng Việt", "eng": "Tiếng Anh"}.get,
+                )
+            st.caption(
+                f"Sách có {n_pages} trang. Bỏ qua các trang mục lục, lời nói đầu để đọc nhanh hơn. "
+                "Trang scan được nhận dạng chữ (OCR), mất khoảng 1–2 giây mỗi trang."
+            )
         model = None
         if method == "ai":
             from ..importers.ai_parser import estimate_cost
 
             model = st.selectbox("Mô hình", list(AI_MODELS), format_func=AI_MODELS.get)
-            n_chunks, cost = estimate_cost(up.name, data)
+            n_chunks, cost = estimate_cost(up.name, data, page_range)
             st.info(f"Sẽ gửi {n_chunks} đoạn tới Claude. Chi phí ước tính với Opus 5.5: khoảng **${cost}**.")
             if not has_claude_credentials():
                 st.warning(
@@ -61,15 +80,21 @@ def render():
             if method == "json":
                 result = parse_json(data)
             elif method == "rules":
-                with st.spinner("Đang đọc..."):
-                    result = parse_with_rules(up.name, data)
+                bar = st.progress(0.0, "Đang đọc...")
+
+                def ocr_progress(i, n, label):
+                    bar.progress(i / max(n, 1), f"Đang nhận dạng chữ (OCR) {label}: {i}/{n} trang scan")
+
+                result = parse_with_rules(up.name, data, page_range=page_range, ocr_lang=ocr_lang,
+                                          on_progress=ocr_progress)
+                bar.empty()
             else:
                 bar = st.progress(0.0, "Đang gửi tới Claude...")
 
                 def progress(i, n, label):
                     bar.progress(i / max(n, 1), f"Đang đọc {label} ({i}/{n})")
 
-                result = parse_with_ai(up.name, data, model=model, on_progress=progress)
+                result = parse_with_ai(up.name, data, model=model, on_progress=progress, page_range=page_range)
                 bar.empty()
         except Exception as e:  # hiển thị lỗi thân thiện thay vì trang lỗi
             st.error(f"Không đọc được file: {e}")

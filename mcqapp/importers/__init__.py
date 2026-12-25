@@ -5,26 +5,30 @@ import json
 
 from ..models import Option, ParsedQuestion, ParseResult
 from .merge import dedupe, merge_answers
-from .readers import SUPPORTED_EXTENSIONS, pdf_text_ratio, read_pages
+from .readers import SUPPORTED_EXTENSIONS, ocr_available, pdf_page_count, pdf_text_ratio, read_pages
 from .rule_parser import parse_pages
 
-__all__ = ["SUPPORTED_EXTENSIONS", "parse_with_rules", "parse_with_ai", "parse_json", "pdf_text_ratio", "read_pages"]
+__all__ = ["SUPPORTED_EXTENSIONS", "ocr_available", "pdf_page_count", "parse_with_rules", "parse_with_ai", "parse_json", "pdf_text_ratio", "read_pages"]
 
 
-def parse_with_rules(filename: str, data: bytes) -> ParseResult:
-    pages = read_pages(filename, data)
+def parse_with_rules(filename: str, data: bytes, page_range=None, ocr_lang: str | None = "eng+vie",
+                     on_progress=None) -> ParseResult:
+    pages = read_pages(filename, data, page_range=page_range, ocr_lang=ocr_lang, on_progress=on_progress)
     result = parse_pages(pages)
     if filename.lower().endswith(".pdf") and pdf_text_ratio(pages) < 0.5:
-        result.warnings.insert(0, "PDF có vẻ là bản scan (ít chữ). Hãy dùng chế độ AI để đọc ảnh trang.")
+        if ocr_lang and not ocr_available():
+            result.warnings.insert(0, "PDF là bản scan nhưng máy chưa cài Tesseract OCR. Cài Tesseract hoặc dùng chế độ AI.")
+        else:
+            result.warnings.insert(0, "PDF là bản scan và OCR không đọc được nhiều chữ. Hãy thử chế độ AI.")
     if not result.questions:
         result.warnings.insert(0, "Không nhận ra câu hỏi nào theo định dạng chuẩn. Hãy thử chế độ AI.")
     return merge_answers(result)
 
 
-def parse_with_ai(filename: str, data: bytes, model: str, on_progress=None) -> ParseResult:
+def parse_with_ai(filename: str, data: bytes, model: str, on_progress=None, page_range=None) -> ParseResult:
     from .ai_parser import extract_with_ai
 
-    result = extract_with_ai(filename, data, model=model, on_progress=on_progress)
+    result = extract_with_ai(filename, data, model=model, on_progress=on_progress, page_range=page_range)
     result.questions = dedupe(result.questions)
     return merge_answers(result)
 

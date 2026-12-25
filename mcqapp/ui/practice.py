@@ -182,7 +182,8 @@ def _show_answer(q: dict, chosen: list[str]):
         lines.append(f"{mark} {text}")
     st.markdown("  \n".join(lines))
     if q["explanation"]:
-        st.info(f"**Giải thích:** {q['explanation']}")
+        text = q["explanation"].replace("\n", "  \n")  # xuống dòng trong Markdown
+        st.info(f"**Giải thích:**  \n{text}" if "\n" in q["explanation"] else f"**Giải thích:** {text}")
     else:
         st.caption("Sách không có lời giải cho câu này.")
 

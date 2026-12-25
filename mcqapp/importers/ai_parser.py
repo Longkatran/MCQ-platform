@@ -96,15 +96,16 @@ class Chunk:
     text: str | None = None
 
 
-def make_chunks(filename: str, data: bytes) -> list[Chunk]:
+def make_chunks(filename: str, data: bytes, page_range: tuple[int, int] | None = None) -> list[Chunk]:
     if Path(filename).suffix.lower() == ".pdf":
         import pymupdf
 
         chunks = []
         with pymupdf.open(stream=data, filetype="pdf") as src:
-            n = src.page_count
+            first, last = page_range or (1, src.page_count)
+            n = min(src.page_count, last)
             # Chồng 1 trang giữa các đoạn để không cắt đôi câu hỏi; câu trùng sẽ được lọc bỏ sau.
-            start = 0
+            start = max(1, first) - 1
             while start < n:
                 end = min(start + PAGES_PER_CHUNK, n)
                 part = pymupdf.open()
@@ -183,12 +184,13 @@ def extract_with_ai(
     model: str = DEFAULT_MODEL,
     client=None,
     on_progress: Callable[[int, int, str], None] | None = None,
+    page_range: tuple[int, int] | None = None,
 ) -> ParseResult:
     if client is None:
         import anthropic
 
         client = anthropic.Anthropic()
-    chunks = make_chunks(filename, data)
+    chunks = make_chunks(filename, data, page_range)
     result = ParseResult(questions=[], answer_entries=[], warnings=[])
     chapter = ""
     for i, chunk in enumerate(chunks):
@@ -235,13 +237,15 @@ def _questions_from(out: dict, chunk: Chunk) -> Iterator[ParsedQuestion]:
         )
 
 
-def estimate_cost(filename: str, data: bytes) -> tuple[int, float]:
+def estimate_cost(filename: str, data: bytes, page_range: tuple[int, int] | None = None) -> tuple[int, float]:
     """Ước tính (số đoạn, chi phí USD) với Claude Opus 5.5 ($4/$20 mỗi triệu token vào/ra)."""
     if Path(filename).suffix.lower() == ".pdf":
         import pymupdf
 
         with pymupdf.open(stream=data, filetype="pdf") as doc:
             n_pages = doc.page_count
+        if page_range:
+            n_pages = max(1, min(n_pages, page_range[1]) - max(1, page_range[0]) + 1)
         chunks = max(1, -(-n_pages // (PAGES_PER_CHUNK - 1)))
         in_tok = n_pages * 2500 * (PAGES_PER_CHUNK / (PAGES_PER_CHUNK - 1))
         out_tok = n_pages * 900

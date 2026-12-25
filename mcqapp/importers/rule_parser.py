@@ -24,22 +24,40 @@ from .readers import Page
 _I = re.IGNORECASE
 
 CHAPTER_RE = re.compile(
-    r"^\s*(?:CHƯƠNG|CHAPTER|PHẦN|PART|CHỦ\s*ĐỀ|UNIT|BÀI|SECTION|MODULE)\s+"
+    r"^\s*(?:CHƯƠNG|CHAPTER|PHẦN|PART|CHỦ\s*ĐỀ|UNIT|BÀI|SECTION|MODULE|DOMAIN|LĨNH\s*VỰC)\s+"
     r"([0-9]{1,3}|[IVXLC]{1,6})(?!\w)\s*[.:\-–—]?\s*(.*)$",
     _I,
 )
+# Tiêu đề phần không đánh số: đề thi mẫu, bài kiểm tra...
+SECTION_HEADING_RE = re.compile(
+    r"(?:^|\s)(SAMPLE\s+EXAM|PRACTICE\s+(?:EXAM|TEST)|MOCK\s+EXAM|POST-?\s?TEST|PRE-?\s?TEST|FINAL\s+EXAM|"
+    r"ĐỀ\s+THI\s+(?:THỬ|MẪU)|ĐỀ\s+MẪU|ĐỀ\s+KIỂM\s+TRA|BÀI\s+KIỂM\s+TRA(?:\s+CUỐI\s+KHÓA)?)(?=\s|$)",
+    _I,
+)
 QUESTION_RE = re.compile(r"^\s*(?:Câu\s*hỏi|Câu|Question|Q)\s*(\d{1,4})\s*[.:)\-–—]?\s*(.*)$", _I)
-BARE_QUESTION_RE = re.compile(r"^\s*(\d{1,4})\s*[.)]\s+(\S.*)$")
-OPTION_RE = re.compile(r"^\s*(\*)?\s*\(?([A-Ha-h])\s*[.)\]:]\s*(.*)$")
-INLINE_OPTION_RE = re.compile(r"(?:^|(?<=\s))(\*?)\(?([A-H])\s*[.)]\s+")
+# "12. ..." và các dạng OCR đọc lệch: "12...", "12,", "1I." (1 bị đọc thành I/l)
+BARE_QUESTION_RE = re.compile(r"^\s*((?=[\dIl|O]*\d)[\dIl|O]{1,4})\s*(?:[.)][.,]*|,)\s+(\S.*)$")
+_OCR_DIGITS = str.maketrans({"I": "1", "l": "1", "|": "1", "O": "0"})
+
+
+def _bare_number(m: re.Match) -> int:
+    return int(m.group(1).translate(_OCR_DIGITS))
+OPTION_RE = re.compile(r"^\s*(\*)?\s*\(?([A-Ha-h])\s*(?:[.)\]:]|,(?=\s))\s*(.*)$")
+INLINE_OPTION_RE = re.compile(r"(?:^|(?<=\s))(\*?)\(?([A-H])\s*(?:[.)]|,(?=\s))\s+")
 _LETTERS = r"[A-H](?:\s*(?:,|;|&|\+|và|and)\s*[A-H])*"
 ANSWER_RE = re.compile(
     r"^\s*(?:Đáp\s*án(?:\s*đúng)?|Đ\.?\s*/?\s*A\.?|Answer|Correct\s*answer|Ans|Chọn|Key)"
     rf"\s*[:.\-–—)]?\s*(?:là\s*)?(?:câu\s*)?\(?({_LETTERS})\)?(?!\w)\s*[.:\-–—]?\s*(.*)$",
     _I,
 )
+# "D is the correct answer." / "The correct answer is D" / "Đáp án đúng là D"
+ANSWER_IS_RE = re.compile(
+    rf"^\s*(?:\(?({_LETTERS}|[€©8])\)?\s*(?:is|are)\s+the\s+(?:correct|right|best)\s+answers?"
+    rf"|The\s+(?:correct|right|best)\s+answers?\s+(?:is|are)\s*:?\s*\(?({_LETTERS})\)?(?!\w))\s*[.:\-–—]?\s*(.*)$",
+    _I,
+)
 EXPLANATION_RE = re.compile(
-    r"^\s*(?:Giải\s*thích|Lời\s*giải|Hướng\s*dẫn(?:\s*giải)?|Giải|Explanation|Rationale|"
+    r"^\s*(?:Giải\s*thích|Lời\s*giải|Hướng\s*dẫn(?:\s*giải)?|Giải|Explanation|Rationale|Justification|Reasoning|"
     r"Bình\s*luận|Phân\s*tích|Ghi\s*chú)(?:\s*chi\s*tiết)?\s*[:.\-–—]\s*(.*)$",
     _I,
 )
@@ -63,6 +81,7 @@ CORRECT_SUFFIX_RE = re.compile(r"\s*(?:\((?:đúng|correct|đ)\)|✓|✔|\[x\])\
 
 
 def _split_letters(s: str) -> list[str]:
+    s = s.translate(str.maketrans({"€": "C", "©": "C", "8": "B"}))
     return sorted(set(re.findall(r"[A-H]", s.upper())))
 
 
@@ -80,6 +99,8 @@ class _Parser:
         self.entries: list[AnswerEntry] = []
         self.warnings: list[str] = []
         self.chapter = ""
+        self.chapter_key: tuple[str, str] | None = None
+        self.title_votes: dict[tuple[str, str], list[str]] = {}  # các cách viết tên mỗi chương
         self.mode = "q"  # "q": đang đọc câu hỏi; "key": đang đọc bảng đáp án/lời giải
         self.q: ParsedQuestion | None = None
         self.field = "stem"
@@ -166,7 +187,10 @@ class _Parser:
         elif self.field == "option" and q.options:
             q.options[-1].text = _join(q.options[-1].text, text)
         elif self.field == "explanation":
-            q.explanation = _join(q.explanation, text)
+            if q.explanation and OPTION_RE.match(text):
+                q.explanation += "\n" + text
+            else:
+                q.explanation = _join(q.explanation, text)
 
     # ---------- bảng đáp án ----------
     def add_entry(self, number: int, letters: str, explanation: str = "") -> None:
@@ -197,11 +221,27 @@ class _Parser:
 
             m = CHAPTER_RE.match(line)
             if m and not OPTION_RE.match(line):
-                self.finish_question()
-                title = m.group(2).strip()
                 kw = line.strip().split()[0].capitalize()
+                key = (kw.lower(), m.group(1).upper())
+                title = m.group(2).strip()
+                self.title_votes.setdefault(key, []).append(f"{kw} {m.group(1)}" + (f": {title}" if title else ""))
+                if key == self.chapter_key:
+                    continue  # tiêu đề chạy ở đầu trang của chính chương đang đọc
+                self.finish_question()
+                self.chapter_key = key
+                title = m.group(2).strip()
                 self.chapter = f"{kw} {m.group(1)}" + (f": {title}" if title else "")
                 self.last_entry = None
+                continue
+
+            m = SECTION_HEADING_RE.search(line) if len(line.strip()) <= 45 else None
+            if m:
+                key = ("section", re.sub(r"\W+", " ", m.group(1).upper()))
+                if key != self.chapter_key:
+                    self.finish_question()
+                    self.chapter_key = key
+                    self.chapter = m.group(1).strip().title()
+                    self.last_entry = None
                 continue
 
             if KEY_HEADING_RE.match(line):
@@ -239,6 +279,19 @@ class _Parser:
 
             self._handle_question_line(page, line, lines, i)
         self.finish_question()
+        self._unify_chapter_titles()
+
+    def _unify_chapter_titles(self) -> None:
+        """Tên chương lấy theo cách viết xuất hiện nhiều nhất (tiêu đề đầu trang hay bị OCR đọc lệch)."""
+        from collections import Counter
+
+        rename = {}
+        for votes in self.title_votes.values():
+            best = Counter(votes).most_common(1)[0][0]
+            for v in set(votes):
+                rename[v] = best
+        for item in (*self.questions, *self.entries):
+            item.chapter = rename.get(item.chapter, item.chapter)
 
     _consumed_next = False
 
@@ -278,6 +331,13 @@ class _Parser:
             return
         if self.field in ("stem", "option") and self.add_options_from_line(line):
             return
+        m = ANSWER_IS_RE.match(line)
+        if m and q.options:
+            q.answer = _split_letters(m.group(1) or m.group(2))
+            if m.group(3):
+                q.explanation = _join(q.explanation, m.group(3))
+            self.field = "explanation"
+            return
         m = ANSWER_RE.match(line)
         if m and q.options:
             q.answer = _split_letters(m.group(1))
@@ -300,15 +360,31 @@ class _Parser:
         m = BARE_QUESTION_RE.match(line)
         if not m:
             return None
-        num = int(m.group(1))
+        num = _bare_number(m)
+        raw = m.group(1)
+        if self.last_q_number is not None and num != self.last_q_number + 1 and re.search(r"[Il|O]", raw):
+            digits = re.sub(r"[Il|O]", "", raw)  # "I6" có thể là "6" kèm ký tự rác
+            if digits and int(digits) == self.last_q_number + 1:
+                num = int(digits)
         # Tránh nhầm danh sách đánh số "1. 2. 3." bên trong đề bài/lời giải với câu hỏi mới:
         # chỉ coi là câu hỏi khi câu trước đã đủ phương án và ngay sau đó có phương án A.
         if self.q is not None and len(self.q.options) < 2:
             return None
         if not self._options_follow(lines, i):
             return None
+        if self.last_q_number is not None and num != self.last_q_number + 1:
+            # OCR hay đọc nhầm số (7 → 1, 8 → 3...): nếu câu kế tiếp mang số last+2 thì câu này là last+1
+            if self._next_bare_number(lines, i) == self.last_q_number + 2:
+                return self.last_q_number + 1
         if self.last_q_number is None or num == self.last_q_number + 1 or num == 1 or not self.uses_labeled_questions:
             return num
+        return None
+
+    def _next_bare_number(self, lines, i: int, limit: int = 120) -> int | None:
+        for j in range(i, min(len(lines), i + limit)):
+            m = BARE_QUESTION_RE.match(lines[j][1])
+            if m and not OPTION_RE.match(lines[j][1]) and self._options_follow(lines, j + 1):
+                return _bare_number(m)
         return None
 
     @staticmethod
@@ -345,10 +421,92 @@ class _Parser:
         return False
 
 
+EDGE_LINES = 3  # số dòng đầu/cuối trang được xem là vùng tiêu đề/chân trang
+
+
+def _norm_edge(line: str) -> str:
+    return re.sub(r"\d+", "#", re.sub(r"\s+", " ", line.strip().lower()))
+
+
+def _running_lines(pages: list[Page]) -> set[str]:
+    """Dòng lặp lại ở đầu/cuối nhiều trang (tên sách, bản quyền, số trang...) → bỏ đi."""
+    from collections import Counter
+
+    if len(pages) < 4:
+        return set()
+    counts: Counter[str] = Counter()
+    for p in pages:
+        ls = [ln for ln in p.text.splitlines() if ln.strip()]
+        edge = ls[:EDGE_LINES] + ls[-EDGE_LINES:]
+        counts.update({_norm_edge(ln) for ln in edge if not _is_heading(ln)})
+    limit = max(3, int(0.03 * len(pages)))
+    return {
+        k for k, c in counts.items()
+        if c >= limit and not CHAPTER_RE.match(k) and not OPTION_RE.match(k) and not QUESTION_RE.match(k)
+        and not ANSWER_IS_RE.match(k) and not BARE_QUESTION_RE.match(k)
+    }
+
+
+_OCR_LEAD_JUNK = re.compile(
+    r"^\s*(?:[|_‘’`'\\/]+(?=\s|[A-Z])|[.,:;]\s|\)\s(?=\d)"
+    r"|(?:[^\sA-Za-z]|[^\x00-\x7f]|[a-z])\s(?=[A-H€©]\s*is\s+the\b|[A-H][.,)]\s))\s*"
+)
+_OCR_TRAIL_JUNK = re.compile(r"\s+(?:[|_‘’`'\\/!;}{]+|[ìíị])\s*$")
+_STEM_LEAD_JUNK = re.compile(r"^(\s*(?:Câu\s*hỏi|Câu|Question|Q)?\s*\d{1,4}\s*[.:)\-–—]?)\s*[_|‘’`'\\/]+\s*", re.I)
+
+
+def _clean_ocr_line(line: str) -> str:
+    """Bỏ ký tự rác hay gặp khi OCR: '| reassessment.', '10. _ An enterprise', 'Xis the correct answer. |'."""
+    line = _OCR_LEAD_JUNK.sub("", line)
+    line = _OCR_TRAIL_JUNK.sub("", line)
+    return _STEM_LEAD_JUNK.sub(r"\1 ", line)
+
+
+def _is_noise(line: str) -> bool:
+    """Dòng rác OCR: không có chữ/số nào (vd '.', '~', '| ;')."""
+    return bool(line.strip()) and not re.search(r"[^\W_]", line)
+
+
+_CHAPTER_ANYWHERE_RE = re.compile(CHAPTER_RE.pattern.replace("^\\s*", "(?:^|\\s)", 1), _I)
+
+
+def _strip_edge_junk(line: str) -> str:
+    """'Gast Seem, DOMAIN 1—GOVERNANCE' (logo bị OCR thành chữ rác) → 'DOMAIN 1—GOVERNANCE'."""
+    m = _CHAPTER_ANYWHERE_RE.search(line)
+    if m and 0 < m.start() <= 30:
+        return line[m.start():].strip()
+    return line
+
+
+def _is_heading(line: str) -> bool:
+    """Tiêu đề chương/phần: không bao giờ coi là dòng lặp để xóa (cần để biết đang ở chương nào)."""
+    return bool(CHAPTER_RE.match(line) or (len(line.strip()) <= 45 and SECTION_HEADING_RE.search(line)))
+
+
+def _similar(a: str, b: str) -> bool:
+    from difflib import SequenceMatcher
+
+    return SequenceMatcher(None, a, b, autojunk=False).ratio() >= 0.8
+
+
 def parse_pages(pages: list[Page]) -> ParseResult:
+    for p in pages:
+        cleaned = [ln for ln in (_clean_ocr_line(x) for x in p.text.splitlines()) if not _is_noise(ln)]
+        nonempty = [i for i, ln in enumerate(cleaned) if ln.strip()]
+        for i in nonempty[:EDGE_LINES] + nonempty[-EDGE_LINES:]:
+            cleaned[i] = _strip_edge_junk(cleaned[i])
+        p.text = "\n".join(cleaned)
+    running = _running_lines(pages)
     lines: list[tuple[int, str]] = []
     for p in pages:
-        for ln in p.text.splitlines():
+        raw = p.text.splitlines()
+        nonempty = [i for i, ln in enumerate(raw) if ln.strip()]
+        edge = set(nonempty[:EDGE_LINES] + nonempty[-EDGE_LINES:])
+        for i, ln in enumerate(raw):
+            if i in edge and not _is_heading(ln):
+                k = _norm_edge(ln)
+                if k in running or (len(k) <= 80 and any(_similar(k, r) for r in running)):
+                    continue
             lines.append((p.number, ln))
     parser = _Parser()
     parser.run(lines)

@@ -86,7 +86,40 @@ def merge_answers(result: ParseResult) -> ParseResult:
     return _finalize(result)
 
 
+def _stem_key(q: ParsedQuestion) -> str:
+    # chỉ lấy phần đầu mỗi phương án: phương án cuối trang hay bị dính chữ chân trang khi OCR
+    return re.sub(r"\W+", "", (q.stem + "|".join(o.text[:30] for o in q.options)).lower())
+
+
+def _drop_unanswered_duplicates(result: ParseResult) -> None:
+    """Bỏ câu chưa có đáp án nếu trùng với một câu đã có đáp án.
+
+    Thường gặp ở sách có "đề thi mẫu" in lại các câu đã có ở các chương.
+    """
+    from difflib import SequenceMatcher
+
+    answered = [_stem_key(q) for q in result.questions if q.has_answer]
+    exact = set(answered)
+
+    def is_dup(key: str) -> bool:
+        if key in exact:
+            return True
+        # so gần đúng: bản in lại qua OCR thường lệch vài ký tự
+        for other in answered:
+            sm = SequenceMatcher(None, key, other, autojunk=False)
+            if sm.real_quick_ratio() > 0.9 and sm.quick_ratio() > 0.9 and sm.ratio() > 0.9:
+                return True
+        return False
+
+    kept = [q for q in result.questions if q.has_answer or not is_dup(_stem_key(q))]
+    dropped = len(result.questions) - len(kept)
+    if dropped:
+        result.questions = kept
+        result.warnings.append(f"Đã bỏ {dropped} câu lặp lại (in lại từ các chương khác, ví dụ đề thi mẫu).")
+
+
 def _finalize(result: ParseResult) -> ParseResult:
+    _drop_unanswered_duplicates(result)
     for q in result.questions:
         labels = {o.label for o in q.options}
         bad = [a for a in q.answer if a not in labels]

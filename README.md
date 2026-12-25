@@ -21,6 +21,10 @@ Thả file sách (PDF, Word, TXT) đã có sẵn câu hỏi trắc nghiệm, đ�
    đáp án `Đáp án: B`, `ĐA: B`, `Answer: B`, phương án đánh dấu `*`; lời giải `Giải thích:` / `Lời giải:`;
    bảng đáp án ở cuối chương hoặc cuối sách (`1.A 2.C ...`, `Câu 1: B. Vì ...`, bảng 2 hàng số/chữ);
    sách 2 cột.
+   **PDF scan** (mỗi trang là ảnh) được nhận dạng chữ bằng **OCR Tesseract** (miễn phí, chạy song song nhiều trang,
+   khoảng 3 phút cho sách 300 trang). Parser chịu được lỗi OCR hay gặp (số câu đọc nhầm, ký tự rác, `Ais the correct answer`),
+   bỏ tiêu đề/chân trang lặp lại, và nhận định dạng sách luyện thi chứng chỉ (`DOMAIN 1—...`, `D is the correct answer.`,
+   `Justification:`). Câu in lại (vd đề thi mẫu cuối sách) được tự loại bỏ. Có thể chọn chỉ đọc một khoảng trang.
 2. **AI Claude**: cho PDF scan, sách có hình, bố cục phức tạp. Claude đọc trực tiếp từng đoạn 8 trang PDF và
    trả về dữ liệu có cấu trúc, kèm *chủ đề* cho từng câu (để phân tích chi tiết hơn chương).
    Ứng dụng hiện chi phí ước tính trước khi chạy (Opus 5.5: khoảng $3 cho mỗi 100 trang, tùy độ dày chữ).
@@ -46,6 +50,14 @@ Cần Python 3.10 trở lên.
 ```bash
 pip install -r requirements.txt
 ```
+
+Để đọc PDF scan cần cài thêm Tesseract OCR (Streamlit Community Cloud tự cài nhờ file `packages.txt`):
+
+```bash
+sudo apt-get install tesseract-ocr tesseract-ocr-vie
+```
+
+Trên Windows: cài từ https://github.com/UB-Mannheim/tesseract/wiki và nhớ chọn thêm gói tiếng Việt.
 
 ```bash
 streamlit run app.py

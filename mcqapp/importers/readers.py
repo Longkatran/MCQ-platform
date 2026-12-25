@@ -14,10 +14,22 @@ class Page:
     text: str
 
 
-def read_pages(filename: str, data: bytes) -> list[Page]:
+def read_pages(
+    filename: str,
+    data: bytes,
+    page_range: tuple[int, int] | None = None,
+    ocr_lang: str | None = "eng+vie",
+    on_progress=None,
+) -> list[Page]:
+    """Đọc chữ theo trang.
+
+    page_range: (từ trang, đến trang), tính từ 1, chỉ áp dụng cho PDF.
+    ocr_lang: ngôn ngữ Tesseract để nhận dạng chữ trên trang scan; None = không OCR.
+    on_progress(i, n, label): báo tiến độ OCR.
+    """
     ext = Path(filename).suffix.lower()
     if ext == ".pdf":
-        return _read_pdf(data)
+        return _read_pdf(data, page_range, ocr_lang, on_progress)
     if ext == ".docx":
         return [Page(1, _read_docx(data))]
     if ext in (".txt", ".md"):
@@ -34,14 +46,87 @@ def _decode(data: bytes) -> str:
     return data.decode("utf-8", errors="replace")
 
 
-def _read_pdf(data: bytes) -> list[Page]:
+MIN_TEXT_CHARS = 30  # trang có ít chữ hơn thế coi như trang scan
+OCR_DPI = 300
+
+
+def pdf_page_count(data: bytes) -> int:
     import pymupdf
 
-    pages = []
     with pymupdf.open(stream=data, filetype="pdf") as doc:
-        for i, page in enumerate(doc, start=1):
-            pages.append(Page(i, _page_text(page)))
+        return doc.page_count
+
+
+def _read_pdf(data: bytes, page_range, ocr_lang, on_progress) -> list[Page]:
+    import pymupdf
+
+    pages: list[Page] = []
+    with pymupdf.open(stream=data, filetype="pdf") as doc:
+        first, last = page_range or (1, doc.page_count)
+        first, last = max(1, first), min(doc.page_count, last)
+        for no in range(first, last + 1):
+            pages.append(Page(no, _page_text(doc[no - 1])))
+        scanned = [p for p in pages if len(p.text.strip()) < MIN_TEXT_CHARS]
+        if scanned and ocr_lang and ocr_available():
+            _ocr_pages(doc, scanned, ocr_lang, on_progress)
     return pages
+
+
+def ocr_available() -> bool:
+    try:
+        import pytesseract
+
+        pytesseract.get_tesseract_version()
+        return True
+    except Exception:
+        return False
+
+
+def ocr_languages() -> list[str]:
+    try:
+        import pytesseract
+
+        return [x for x in pytesseract.get_languages(config="") if x != "osd"]
+    except Exception:
+        return []
+
+
+def _ocr_pages(doc, scanned: list[Page], lang: str, on_progress) -> None:
+    """Nhận dạng chữ các trang scan bằng Tesseract.
+
+    Ảnh trang được tạo theo từng lô nhỏ (đỡ tốn RAM), mỗi lô OCR song song nhiều trang.
+    """
+    import os
+    from concurrent.futures import ThreadPoolExecutor
+
+    import pymupdf
+    import pytesseract
+    from PIL import Image
+
+    # Mỗi tiến trình Tesseract mặc định tự dùng nhiều luồng; khi chạy song song nhiều trang
+    # thì giới hạn 1 luồng/tiến trình, nếu không các tiến trình tranh CPU và chậm đi rất nhiều.
+    os.environ.setdefault("OMP_THREAD_LIMIT", "1")
+    available = set(ocr_languages())
+    lang = "+".join(x for x in lang.split("+") if x in available) or "eng"
+    workers = max(1, min(8, os.cpu_count() or 1))
+
+    def work(item):
+        page, png = item
+        # psm 6: coi trang là một khối chữ đều, giữ đúng thứ tự dòng của sách 1 cột
+        page.text = pytesseract.image_to_string(Image.open(io.BytesIO(png)), lang=lang, config="--psm 6")
+
+    done = 0
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        for i in range(0, len(scanned), workers * 2):
+            batch = scanned[i : i + workers * 2]
+            items = [
+                (p, doc[p.number - 1].get_pixmap(dpi=OCR_DPI, colorspace=pymupdf.csGRAY).tobytes("png"))
+                for p in batch
+            ]
+            list(pool.map(work, items))
+            done += len(batch)
+            if on_progress:
+                on_progress(done, len(scanned), f"trang {batch[-1].number}")
 
 
 def _page_text(page) -> str:
