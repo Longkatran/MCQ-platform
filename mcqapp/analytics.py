@@ -129,9 +129,12 @@ def _status(r: dict, now: datetime) -> tuple[str, str]:
         return "Cần ôn tập", f"{days_idle} ngày chưa luyện"
     if r["coverage"] < 0.5:
         return "Đang luyện", f"Mới làm {r['coverage']:.0%} số câu"
-    if ra is not None and ra >= GOOD_ACCURACY and r["mastered"] >= 0.6:
+    if ra is None or ra < WEAK_ACCURACY:
+        # tỉ lệ đúng thấp nhưng chưa đủ lượt làm để kết luận là điểm yếu
+        return "Đang luyện", f"Đúng {ra or 0:.0%}, mới {r['n_attempts']} lượt (cần ≥{MIN_ATTEMPTS} để đánh giá)"
+    if ra >= GOOD_ACCURACY and r["mastered"] >= 0.6:
         return "Vững", f"Đúng {ra:.0%}, thành thạo {r['mastered']:.0%}"
-    return "Khá", f"Đúng {ra:.0%}" if ra is not None else ""
+    return "Khá", f"Đúng {ra:.0%}"
 
 
 def _priority(r: dict) -> float:

@@ -82,3 +82,17 @@ def test_streak_counts_consecutive_days():
     for d in (0, 1, 2, 4):
         db.record_attempt(conn, q["id"], ["A"], True, 3, None, at=today - timedelta(days=d))
     assert analytics.overview(conn, [book_id], today=today.date())["streak_days"] == 3
+
+
+def test_low_accuracy_with_few_attempts_is_not_labelled_good():
+    conn, book_id, _ = setup_db()
+    qs = [q for q in db.find_questions(conn, book_ids=[book_id]) if q["chapter"] == "Chương 1"][:3]
+    for q in qs:
+        db.record_attempt(conn, q["id"], ["B"], False, 5, None)
+    # chỉ còn 3 câu trong chương để coverage = 100%
+    for q in db.find_questions(conn, book_ids=[book_id]):
+        if q["chapter"] == "Chương 1" and q["id"] not in {x["id"] for x in qs}:
+            db.delete_question(conn, q["id"])
+    df = analytics.group_stats(conn, "chapter", [book_id])
+    row = df[df["chapter"] == "Chương 1"].iloc[0]
+    assert row["status"] == "Đang luyện" and "cần ≥5" in row["reason"]
