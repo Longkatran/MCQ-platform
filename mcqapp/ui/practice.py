@@ -50,7 +50,7 @@ def _setup(conn, book_ids):
         all_ch = db.chapters(conn, book_ids)
         chs = st.multiselect(
             "Giới hạn trong chương (để trống = tất cả)", all_ch,
-            default=[c for c in preset.get("chapters", []) if c in all_ch],
+            default=[c for c in preset.get("chapters", []) if c in all_ch], placeholder="Tất cả chương",
         )
         n = st.slider("Số câu", 5, 100, preset.get("n", 20), step=5)
         go = st.form_submit_button("Bắt đầu", type="primary")

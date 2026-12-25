@@ -6,6 +6,7 @@ from .. import db, srs
 from .common import book_filter_sidebar, get_conn
 
 PAGE_SIZE = 20
+METHOD_LABELS = {"rules": "chế độ tự động", "ai": "AI Claude", "json": "file JSON"}
 
 
 def render():
@@ -86,7 +87,7 @@ def _books(conn):
         with st.container(border=True):
             c = st.columns([4, 1, 1])
             title = c[0].text_input("Tên sách", b["title"], key=f"bt_{b['id']}")
-            c[0].caption(f"{b['n_questions']} câu · file {b['filename']} · đọc bằng {b['method']} · nhập lúc {b['imported_at'][:16].replace('T', ' ')}")
+            c[0].caption(f"{b['n_questions']} câu · file {b['filename']} · đọc bằng {METHOD_LABELS.get(b['method'], b['method'])} · nhập lúc {b['imported_at'][:16].replace('T', ' ')}")
             if c[1].button("Đổi tên", key=f"rn_{b['id']}") and title.strip():
                 db.rename_book(conn, b["id"], title.strip())
                 st.rerun()
