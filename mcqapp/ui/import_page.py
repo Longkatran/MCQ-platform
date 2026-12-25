@@ -109,11 +109,13 @@ def render():
 
     qs = result.questions
     n_ok = sum(q.has_answer for q in qs)
-    c1, c2, c3, c4 = st.columns(4)
+    n_review = result.n_needs_review
+    c1, c2, c3, c4, c5 = st.columns(5)
     c1.metric("Câu hỏi", len(qs))
     c2.metric("Có đáp án", n_ok)
-    c3.metric("Có lời giải", sum(bool(q.explanation) for q in qs))
-    c4.metric("Chương", len({q.chapter for q in qs}))
+    c3.metric("Đáp án chắc chắn", n_ok - n_review, help="Đáp án lấy từ chữ trong file, hoặc OCR đọc 2 lần độc lập đều khớp")
+    c4.metric("Cần kiểm tra", n_review, help="Đáp án OCR chưa chắc chắn: xác nhận trong Ngân hàng câu hỏi trước khi luyện")
+    c5.metric("Chương", len({q.chapter for q in qs}))
     for w in result.warnings[:20]:
         st.warning(w)
     if len(result.warnings) > 20:
@@ -128,7 +130,7 @@ def render():
                 "Số": q.number,
                 "Câu hỏi": q.stem,
                 "Phương án": " | ".join(f"{o.label}. {o.text}" for o in q.options),
-                "Đáp án": ", ".join(q.answer) or "❌ thiếu",
+                "Đáp án": (", ".join(q.answer) + (" 🔍" if q.needs_review else "")) or "❌ thiếu",
                 "Lời giải": q.explanation,
                 "Trang": q.page,
             }

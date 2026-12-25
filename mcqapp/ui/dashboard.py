@@ -35,7 +35,9 @@ def render():
 
     ch = analytics.group_stats(conn, "chapter", book_ids)
     st.subheader("Gợi ý hôm nay")
-    for tip in analytics.recommendations(ov, ch):
+    from .. import db
+
+    for tip in analytics.recommendations(ov, ch, db.count_needs_review(conn, book_ids)):
         st.markdown(f"- {tip}")
     b = st.columns(3)
     if b[0].button("▶ Luyện chế độ Thông minh", type="primary"):

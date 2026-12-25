@@ -26,7 +26,14 @@ def render():
 # ---------------- cấu hình ----------------
 
 def _setup(conn, book_ids):
-    pool = [q for q in db.find_questions(conn, book_ids=book_ids) if q["has_answer"]]
+    pool = [q for q in db.find_questions(conn, book_ids=book_ids) if q["practicable"]]
+    n_review = db.count_needs_review(conn, book_ids)
+    if n_review:
+        st.warning(
+            f"{n_review} câu đang **chờ kiểm tra đáp án** nên chưa được đưa vào luyện tập. "
+            "Vào **Ngân hàng câu hỏi** → tích *Cần kiểm tra đáp án* để đối chiếu với ảnh trong sách.",
+            icon="🔍",
+        )
     if not pool:
         st.info("Chưa có câu hỏi nào có đáp án. Hãy vào **Nhập sách** trước.")
         return
@@ -148,13 +155,19 @@ def _question(conn, p):
     # Đã trả lời (chế độ luyện tập): hiện kết quả + lời giải
     r = p["results"][qid]
     _show_answer(q, r["chosen"])
-    cols = st.columns([1, 1, 4])
+    cols = st.columns([1, 1, 1, 3])
     if cols[0].button("Câu tiếp →", type="primary"):
         _next(p)
         st.rerun()
     flag_label = "🚩 Bỏ đánh dấu" if q["flagged"] else "🚩 Đánh dấu"
     if cols[1].button(flag_label, help="Đánh dấu câu để xem lại / sửa sau"):
         db.set_flag(conn, qid, not q["flagged"])
+        st.rerun()
+    if q["needs_review"]:
+        cols[2].caption("⚠️ Đã báo đáp án sai")
+    elif cols[2].button("⚠️ Báo đáp án sai", help="Tạm loại câu này khỏi luyện tập để bạn kiểm tra lại trong Ngân hàng câu hỏi"):
+        db.report_wrong_answer(conn, qid)
+        st.toast("Đã chuyển câu này sang mục cần kiểm tra")
         st.rerun()
 
 

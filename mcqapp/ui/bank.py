@@ -22,13 +22,22 @@ def render():
 
 
 def _questions(conn, book_ids):
-    c = st.columns([2, 2, 1, 1])
+    n_review = db.count_needs_review(conn, book_ids)
+    c = st.columns([2, 2, 1, 1, 1])
     search = c[0].text_input("Tìm kiếm", placeholder="Từ khóa trong câu hỏi, phương án, lời giải")
     chs = c[1].multiselect("Chương", db.chapters(conn, book_ids), placeholder="Tất cả")
-    only_missing = c[2].checkbox("Thiếu đáp án")
-    only_flag = c[3].checkbox("Đã đánh dấu")
+    only_review = c[2].checkbox(f"Cần kiểm tra đáp án ({n_review})", value=bool(n_review))
+    only_missing = c[3].checkbox("Thiếu đáp án")
+    only_flag = c[4].checkbox("Đã đánh dấu")
+    if only_review and n_review:
+        st.info(
+            "Các câu dưới đây có đáp án **chưa chắc chắn** (OCR đọc không chắc, hoặc bạn đã báo sai). "
+            "Xem ảnh cắt từ sách, nếu đúng bấm **✅ Đáp án đúng**, nếu sai thì sửa đáp án rồi bấm **Lưu**. "
+            "Câu đã xác nhận mới được đưa vào luyện tập.",
+            icon="🔍",
+        )
     qs = db.find_questions(conn, book_ids=book_ids, chapters=chs or None, search=search.strip(),
-                           only_flagged=only_flag, only_missing_answer=only_missing)
+                           only_flagged=only_flag, only_missing_answer=only_missing, only_needs_review=only_review)
     st.caption(f"{len(qs)} câu")
     if not qs:
         return
@@ -36,7 +45,7 @@ def _questions(conn, book_ids):
     page = st.number_input("Trang", 1, n_pages, 1) if n_pages > 1 else 1
     for q in qs[(page - 1) * PAGE_SIZE: page * PAGE_SIZE]:
         icon = "🚩 " if q["flagged"] else ""
-        warn = "⚠️ " if not q["has_answer"] else ""
+        warn = "⚠️ " if not q["has_answer"] else ("🔍 " if q["needs_review"] else "")
         num = f"Câu {q['number']} · " if q["number"] else ""
         with st.expander(f"{warn}{icon}{num}{q['stem'][:110]}"):
             _edit_form(conn, q)
@@ -48,6 +57,15 @@ def _edit_form(conn, q):
         f"{q['book_title']} · {q['chapter']}" + (f" · trang {q['page']}" if q["page"] else "")
         + f" · {srs.mastery_label(box)} · {q['n_attempts']} lượt, sai {q['n_wrong']}"
     )
+    if q["needs_review"]:
+        st.warning(f"**Cần kiểm tra đáp án:** {q['review_reason'] or 'chưa rõ lý do'}", icon="🔍")
+        if q["evidence_png"]:
+            st.image(q["evidence_png"], caption=f"Dòng đáp án trong sách (trang {q['page'] or '?'})", width=420)
+        st.markdown(f"Đáp án app đọc được: **{', '.join(q['answer']) or '—'}**")
+        if q["has_answer"] and st.button("✅ Đáp án đúng", key=f"ok_{q['id']}", type="primary"):
+            db.confirm_answer(conn, q["id"])
+            st.toast("Đã xác nhận — câu này sẽ có trong luyện tập")
+            st.rerun()
     with st.form(f"edit_{q['id']}"):
         stem = st.text_area("Câu hỏi", q["stem"], height=100)
         opts = []

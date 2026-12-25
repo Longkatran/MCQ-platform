@@ -29,6 +29,25 @@ Thả file sách (PDF, Word, TXT) đã có sẵn câu hỏi trắc nghiệm, đ�
    trả về dữ liệu có cấu trúc, kèm *chủ đề* cho từng câu (để phân tích chi tiết hơn chương).
    Ứng dụng hiện chi phí ước tính trước khi chạy (Opus 5.5: khoảng $3 cho mỗi 100 trang, tùy độ dày chữ).
 
+### Độ chính xác của đáp án
+
+Ứng dụng chỉ cho luyện những câu có đáp án **chắc chắn**:
+
+- **File có chữ thật** (PDF thường, Word, TXT): đáp án lấy đúng như sách in.
+- **PDF scan (OCR)**: chữ cái đáp án của mỗi câu được đọc **hai lần độc lập**. Lần đầu khi OCR cả trang, lần hai OCR
+  riêng ô chữ cái đã phóng to. Chỉ khi hai lần khớp nhau và độ tin cậy OCR ≥ 75% thì đáp án mới được coi là đã xác minh.
+- Các trường hợp còn lại bị đánh dấu **🔍 Cần kiểm tra** và **chưa được đưa vào luyện tập**: OCR không chắc, đáp án trong câu
+  khác bảng đáp án, đáp án chỉ ghép được theo thứ tự, đáp án lấy từ dấu * trên trang scan, hoặc bạn bấm **⚠️ Báo đáp án sai**
+  khi luyện. Trong *Ngân hàng câu hỏi*, mỗi câu này hiện **ảnh cắt dòng đáp án trong sách**. Bạn bấm **✅ Đáp án đúng**
+  hoặc sửa lại đáp án.
+
+Thử với sách *CRISC Review Questions, Answers & Explanations 6th Edition* (PDF scan 302 trang): đọc được 600/600 câu,
+593 câu được xác minh tự động, 7 câu cần xác nhận (ảnh gốc cho thấy cả 7 đều đúng). Tra chéo 150 câu với bảng đáp án
+đề thi mẫu của chính cuốn sách: 148 khớp. 2 câu lệch là do bảng đáp án đề mẫu ghi khác trang câu hỏi; app đọc đúng như
+trang câu hỏi in.
+
+Ứng dụng không phát hiện được lỗi do **chính sách in sai**. Gặp câu nghi ngờ, hãy bấm *Báo đáp án sai*.
+
 ### Cách tính "cần cải thiện" và "cần ôn tập"
 
 - Mỗi câu theo **lịch lặp lại ngắt quãng** (hệ hộp Leitner). Trả lời đúng thì câu được hẹn ôn lại sau

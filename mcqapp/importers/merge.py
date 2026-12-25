@@ -22,10 +22,16 @@ def merge_answers(result: ParseResult) -> ParseResult:
 
     used: set[int] = set()
 
-    def apply(q: ParsedQuestion, idx: int) -> None:
+    def apply(q: ParsedQuestion, idx: int, weak: bool = False) -> None:
         e = entries[idx]
+        if q.answer and e.answer and sorted(q.answer) != sorted(e.answer):
+            q.flag(f"Đáp án trong câu ({', '.join(q.answer)}) khác bảng đáp án ({', '.join(e.answer)})")
         if not q.answer:
             q.answer = list(e.answer)
+            q.answer_source = "key-order" if weak else "key"
+            q.answer_line = e.answer_line
+            if weak:
+                q.flag("Đáp án được ghép theo thứ tự với bảng đáp án (không khớp được theo chương và số câu)")
         if e.explanation and not q.explanation:
             q.explanation = e.explanation
         used.add(idx)
@@ -78,7 +84,7 @@ def merge_answers(result: ParseResult) -> ParseResult:
                 for num, q in q_sections[qk].items():
                     idx = e_sections[ek].get(num)
                     if id(q) in still_ids and idx is not None and idx not in used:
-                        apply(q, idx)
+                        apply(q, idx, weak=True)
 
     unused = len(entries) - len(used)
     if unused:

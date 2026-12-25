@@ -190,10 +190,14 @@ def hardest_questions(conn, book_ids=None, limit: int = 15) -> pd.DataFrame:
     )
 
 
-def recommendations(ov: dict, chapters_df: pd.DataFrame) -> list[str]:
+def recommendations(ov: dict, chapters_df: pd.DataFrame, n_needs_review: int = 0) -> list[str]:
     tips: list[str] = []
     if ov["n_questions"] == 0:
         return ["Hãy nhập sách đầu tiên ở mục **Nhập sách**."]
+    if n_needs_review:
+        tips.append(
+            f"🔍 **{n_needs_review} câu chờ kiểm tra đáp án** (chưa được luyện): vào *Ngân hàng câu hỏi* để xác nhận."
+        )
     if ov["n_due"]:
         tips.append(f"Có **{ov['n_due']} câu đến hạn ôn**: làm chế độ *Ôn tập câu đến hạn* trước để không quên.")
     if not chapters_df.empty:

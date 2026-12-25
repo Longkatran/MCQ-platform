@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import io
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 SUPPORTED_EXTENSIONS = (".pdf", ".docx", ".txt", ".md")
@@ -12,6 +12,8 @@ SUPPORTED_EXTENSIONS = (".pdf", ".docx", ".txt", ".md")
 class Page:
     number: int  # bắt đầu từ 1
     text: str
+    ocr: bool = False  # chữ của trang có được nhận dạng từ ảnh (OCR) không
+    answer_checks: list = field(default_factory=list)  # verify.AnswerCheck của các dòng đáp án trên trang
 
 
 def read_pages(
@@ -110,10 +112,12 @@ def _ocr_pages(doc, scanned: list[Page], lang: str, on_progress) -> None:
     lang = "+".join(x for x in lang.split("+") if x in available) or "eng"
     workers = max(1, min(8, os.cpu_count() or 1))
 
+    from .verify import ocr_page
+
     def work(item):
         page, png = item
-        # psm 6: coi trang là một khối chữ đều, giữ đúng thứ tự dòng của sách 1 cột
-        page.text = pytesseract.image_to_string(Image.open(io.BytesIO(png)), lang=lang, config="--psm 6")
+        page.text, page.answer_checks = ocr_page(Image.open(io.BytesIO(png)), lang)
+        page.ocr = True
 
     done = 0
     with ThreadPoolExecutor(max_workers=workers) as pool:

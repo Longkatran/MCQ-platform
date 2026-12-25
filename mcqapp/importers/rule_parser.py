@@ -99,6 +99,7 @@ class _Parser:
         self.entries: list[AnswerEntry] = []
         self.warnings: list[str] = []
         self.chapter = ""
+        self.cur_page = 0
         self.chapter_key: tuple[str, str] | None = None
         self.title_votes: dict[tuple[str, str], list[str]] = {}  # các cách viết tên mỗi chương
         self.mode = "q"  # "q": đang đọc câu hỏi; "key": đang đọc bảng đáp án/lời giải
@@ -124,6 +125,8 @@ class _Parser:
             return
         if not q.answer and self.stars and len(self.stars) < len(q.options):
             q.answer = sorted(self.stars)
+            q.answer_source = "star"
+            q.answer_line = (q.page or 0, "")
         q.stem = q.stem.strip()
         q.explanation = q.explanation.strip()
         for o in q.options:
@@ -193,7 +196,7 @@ class _Parser:
                 q.explanation = _join(q.explanation, text)
 
     # ---------- bảng đáp án ----------
-    def add_entry(self, number: int, letters: str, explanation: str = "") -> None:
+    def add_entry(self, number: int, letters: str, explanation: str = "", line: str = "") -> None:
         if self.last_key_number is not None and number <= self.last_key_number:
             self.key_section += 1
         self.last_key_number = number
@@ -203,6 +206,7 @@ class _Parser:
             answer=_split_letters(letters),
             explanation=explanation.strip(),
             section=self.key_section,
+            answer_line=(self.cur_page, line.strip()),
         )
         self.entries.append(entry)
         self.last_entry = entry
@@ -214,6 +218,7 @@ class _Parser:
         n = len(lines)
         while i < n:
             page, raw = lines[i]
+            self.cur_page = page
             line = raw.rstrip()
             i += 1
             if not line.strip() or PAGE_NUMBER_RE.match(line):
@@ -250,6 +255,8 @@ class _Parser:
                     # "Đáp án:" rồi xuống dòng mới ghi chữ cái → đáp án của câu hiện tại
                     mm = re.match(r"^\s*\(?([A-H])\)?\s*(?:[.:\-–—]\s*(.*))?$", nxt)
                     self.q.answer = [mm.group(1)]
+                    self.q.answer_source = "inline"
+                    self.q.answer_line = (lines[i][0], nxt.strip())
                     if mm.group(2):
                         self.q.explanation = _join(self.q.explanation, mm.group(2))
                     self.field = "explanation"
@@ -300,7 +307,7 @@ class _Parser:
         s = line.strip()
         if DENSE_KEY_LINE_RE.match(s):
             for num, letter in DENSE_PAIR_RE.findall(s):
-                self.add_entry(int(num), letter)
+                self.add_entry(int(num), letter, line=s)
             return True
         if NUMBER_ROW_RE.match(s):
             nxt = self._next_nonempty(lines, i)
@@ -309,14 +316,14 @@ class _Parser:
                 letters = re.findall(r"[A-H]", nxt)
                 if len(letters) == len(nums):
                     for num, letter in zip(nums, letters):
-                        self.add_entry(int(num), letter)
+                        self.add_entry(int(num), letter, line=s)
                     self._consumed_next = True
                     return True
         m = KEY_ENTRY_RE.match(s)
         if m:
             rest = m.group(3)
             em = EXPLANATION_RE.match(rest) if rest else None
-            self.add_entry(int(m.group(1)), m.group(2), em.group(1) if em else rest)
+            self.add_entry(int(m.group(1)), m.group(2), em.group(1) if em else rest, line=s)
             return True
         return False
 
@@ -334,6 +341,7 @@ class _Parser:
         m = ANSWER_IS_RE.match(line)
         if m and q.options:
             q.answer = _split_letters(m.group(1) or m.group(2))
+            q.answer_source, q.answer_line = "inline", (page, line.strip())
             if m.group(3):
                 q.explanation = _join(q.explanation, m.group(3))
             self.field = "explanation"
@@ -341,6 +349,7 @@ class _Parser:
         m = ANSWER_RE.match(line)
         if m and q.options:
             q.answer = _split_letters(m.group(1))
+            q.answer_source, q.answer_line = "inline", (page, line.strip())
             if m.group(2):
                 em = EXPLANATION_RE.match(m.group(2))
                 q.explanation = _join(q.explanation, em.group(1) if em else m.group(2))

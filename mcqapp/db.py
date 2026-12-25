@@ -79,7 +79,25 @@ def connect(path: str | Path = DEFAULT_DB) -> sqlite3.Connection:
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     conn.executescript(SCHEMA)
+    _migrate(conn)
     return conn
+
+
+# Cột thêm sau phiên bản đầu: tự thêm vào database cũ
+_NEW_COLUMNS = {
+    "needs_review": "INTEGER NOT NULL DEFAULT 0",  # đáp án chưa chắc chắn → không đưa vào luyện tập
+    "review_reason": "TEXT NOT NULL DEFAULT ''",
+    "evidence_png": "BLOB",  # ảnh cắt dòng đáp án trong sách (trang scan)
+    "answer_source": "TEXT NOT NULL DEFAULT ''",
+}
+
+
+def _migrate(conn) -> None:
+    have = {r["name"] for r in conn.execute("PRAGMA table_info(questions)")}
+    with conn:
+        for name, decl in _NEW_COLUMNS.items():
+            if name not in have:
+                conn.execute(f"ALTER TABLE questions ADD COLUMN {name} {decl}")
 
 
 # ---------------- sách & câu hỏi ----------------
@@ -101,8 +119,9 @@ def add_book(conn, title: str, filename: str, method: str, questions: list[Parse
         for q in questions:
             cur = conn.execute(
                 """INSERT OR IGNORE INTO questions
-                   (book_id, chapter, topic, number, stem, options_json, answer_json, explanation, page, content_hash, created_at)
-                   VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+                   (book_id, chapter, topic, number, stem, options_json, answer_json, explanation, page, content_hash,
+                    created_at, needs_review, review_reason, evidence_png, answer_source)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (
                     book_id,
                     q.chapter.strip() or "(Không rõ chương)",
@@ -115,6 +134,10 @@ def add_book(conn, title: str, filename: str, method: str, questions: list[Parse
                     q.page,
                     _hash(q),
                     now().isoformat(),
+                    int(q.needs_review),
+                    q.review_reason,
+                    q.evidence_png,
+                    q.answer_source,
                 ),
             )
             added += cur.rowcount
@@ -145,6 +168,8 @@ def question_dict(row: sqlite3.Row) -> dict:
     d["answer"] = json.loads(d.pop("answer_json"))
     labels = {o["label"] for o in d["options"]}
     d["has_answer"] = bool(d["answer"]) and all(a in labels for a in d["answer"])
+    # chỉ câu có đáp án ĐÃ CHẮC CHẮN mới được luyện tập
+    d["practicable"] = d["has_answer"] and not d.get("needs_review")
     return d
 
 
@@ -170,6 +195,7 @@ def find_questions(
     search: str = "",
     only_flagged: bool = False,
     only_missing_answer: bool = False,
+    only_needs_review: bool = False,
 ) -> list[dict]:
     where, params = [], []
     if book_ids:
@@ -183,6 +209,8 @@ def find_questions(
         params += [f"%{search}%"] * 3
     if only_flagged:
         where.append("q.flagged = 1")
+    if only_needs_review:
+        where.append("q.needs_review = 1")
     sql = QUESTION_SELECT + (" WHERE " + " AND ".join(where) if where else "") + " ORDER BY q.book_id, q.id"
     rows = [question_dict(r) for r in conn.execute(sql, params).fetchall()]
     if only_missing_answer:
@@ -194,11 +222,33 @@ def update_question(conn, qid: int, *, stem: str, options: list[dict], answer: l
                     chapter: str, topic: str, note: str) -> None:
     with conn:
         conn.execute(
-            """UPDATE questions SET stem=?, options_json=?, answer_json=?, explanation=?, chapter=?, topic=?, note=?
+            """UPDATE questions SET stem=?, options_json=?, answer_json=?, explanation=?, chapter=?, topic=?, note=?,
+                      needs_review=0, review_reason='', answer_source='user'
                WHERE id=?""",
             (stem, json.dumps(options, ensure_ascii=False), json.dumps(sorted(answer)), explanation,
              chapter, topic, note, qid),
         )
+
+
+def confirm_answer(conn, qid: int) -> None:
+    """Người dùng đã đối chiếu với sách: đáp án đúng."""
+    with conn:
+        conn.execute("UPDATE questions SET needs_review=0, review_reason='', answer_source='user' WHERE id=?", (qid,))
+
+
+def report_wrong_answer(conn, qid: int, note: str = "") -> None:
+    """Người dùng nghi đáp án sai: tạm loại khỏi luyện tập cho tới khi kiểm tra lại."""
+    reason = "Bạn báo đáp án có thể sai" + (f": {note}" if note else "")
+    with conn:
+        conn.execute("UPDATE questions SET needs_review=1, review_reason=? WHERE id=?", (reason, qid))
+
+
+def count_needs_review(conn, book_ids: list[int] | None = None) -> int:
+    sql, params = "SELECT COUNT(*) FROM questions WHERE needs_review=1", []
+    if book_ids:
+        sql += f" AND book_id IN ({','.join('?' * len(book_ids))})"
+        params = list(book_ids)
+    return conn.execute(sql, params).fetchone()[0]
 
 
 def set_flag(conn, qid: int, flagged: bool) -> None:
@@ -271,7 +321,7 @@ def pick_questions(conn, mode: str, n: int, book_ids: list[int] | None = None,
                    chapter_filter: list[str] | None = None, weak_chapters: list[str] | None = None,
                    seed: int | None = None) -> list[int]:
     rng = random.Random(seed)
-    pool = [q for q in find_questions(conn, book_ids=book_ids, chapters=chapter_filter) if q["has_answer"]]
+    pool = [q for q in find_questions(conn, book_ids=book_ids, chapters=chapter_filter) if q["practicable"]]
     t = now().isoformat()
     due = [q for q in pool if q["due_at"] and q["due_at"] <= t]
     new = [q for q in pool if q["box"] is None]
