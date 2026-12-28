@@ -206,6 +206,20 @@ def add_book(conn, title: str, filename: str, method: str, questions: list[Parse
     return book_id, added
 
 
+def find_same_book(conn, questions: list[ParsedQuestion]) -> dict | None:
+    """Sách đã có trong ngân hàng với (gần như) cùng câu hỏi — để tránh lưu trùng."""
+    hashes = {_hash(q) for q in questions}
+    if not hashes:
+        return None
+    best = None
+    for b in list_books(conn):
+        have = {r[0] for r in conn.execute("SELECT content_hash FROM questions WHERE book_id=?", (b["id"],))}
+        overlap = len(hashes & have) / len(hashes)
+        if overlap >= 0.9 and (best is None or overlap > best[1]):
+            best = (dict(b), overlap)
+    return best[0] if best else None
+
+
 def list_books(conn) -> list[sqlite3.Row]:
     return conn.execute(
         """SELECT b.*, COUNT(q.id) AS n_questions

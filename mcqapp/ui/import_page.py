@@ -155,6 +155,12 @@ def render():
                    "practice until you add the answer.")
     saving = st.session_state.get("saving_book")
     if not saving:
+        same = db.find_same_book(conn, qs)
+        if same:
+            st.warning(f"This book is already in your question bank as **“{same['title']}”** "
+                       f"({same['n_questions']} questions). Saving again creates a duplicate.", icon="⚠️")
+            if not st.checkbox("Save a second copy anyway", key="save_dup"):
+                return
         if st.button("💾 Save book", type="primary", disabled=not title.strip()):
             # chạy lại ngay để vẽ nút ở trạng thái khóa trước khi bắt đầu lưu (tránh bấm 2 lần)
             st.session_state["saving_book"] = title.strip()

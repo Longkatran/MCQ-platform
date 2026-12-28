@@ -41,3 +41,17 @@ def test_not_a_backup_is_rejected():
     assert len(db.find_questions(conn)) == 3  # không mất dữ liệu
     with pytest.raises(ValueError, match="full app backup"):
         parse_json(db.dump_all(conn).encode())
+
+
+def test_same_book_is_detected_before_saving_again():
+    conn = db.connect(":memory:")
+    qs = [ParsedQuestion(chapter="C1", number=i, stem=f"q{i}?", options=[Option("A", "x"), Option("B", "y")],
+                         answer=["A"]) for i in range(1, 21)]
+    assert db.find_same_book(conn, qs) is None
+    db.add_book(conn, "First", "b.pdf", "rules", qs)
+    assert db.find_same_book(conn, qs)["title"] == "First"
+    assert db.find_same_book(conn, qs[:19] + [ParsedQuestion(chapter="C1", number=99, stem="new?",
+                             options=[Option("A", "x"), Option("B", "y")], answer=["A"])])["title"] == "First"
+    other = [ParsedQuestion(chapter="C9", number=i, stem=f"other{i}?", options=[Option("A", "x"), Option("B", "y")],
+                            answer=["A"]) for i in range(1, 21)]
+    assert db.find_same_book(conn, other) is None
