@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import time
 
 import streamlit as st
@@ -97,11 +98,14 @@ def _setup(conn, book_ids):
             start = st.selectbox("Question", list(labels), index=resume_at, format_func=labels.get)
         else:
             start = choice
-    n_all = mode in ("sequential", "shuffle_all") and st.checkbox("All the way to the end", value=False)
     with st.form("setup"):
         if mode in ("sequential", "shuffle_all"):
-            n = st.slider("Questions in this session", 5, 100, 20, step=5, disabled=n_all)
-            n = None if n_all else n
+            # một thanh chọn: số câu cho lượt này, nấc cuối = đi hết (tới cuối sách / hết các câu đã chọn)
+            left = len(seq) - (resume_at if mode == "sequential" and start == "resume" else 0)
+            all_label = f"All ({left})"
+            steps = [s for s in (10, 20, 30, 50, 100, 150, 200, 300, 400, 500) if s < left] + [all_label]
+            n = st.select_slider("Questions in this session", steps, value=20 if 20 in steps else all_label)
+            n = None if n == all_label else n
         else:
             n = st.slider("Number of questions", 5, 100, preset.get("n", 20), step=5)
         go = st.form_submit_button("Start", type="primary")
@@ -232,12 +236,57 @@ def _show_answer(q: dict, chosen: list[str]):
         _show_answer_body(q, chosen)
 
 
+_OPT_LINE = re.compile(r"^\s*\(?([A-H])[.):]\s+(.*)$")
+
+
+def split_explanation(explanation: str, labels: list[str]) -> tuple[str, dict[str, str]]:
+    """Tách lời giải thích của sách thành phần chung + lý do cho từng phương án ("A. ...", "B) ...").
+
+    Chỉ tách khi ít nhất 2 phương án có lý do riêng; nếu không, trả về ("", {}) để hiển thị như cũ.
+    """
+    if not explanation:
+        return "", {}
+    intro, parts, cur = [], {}, None
+    for line in explanation.splitlines():
+        m = _OPT_LINE.match(line)
+        if m and m.group(1) in labels and m.group(1) not in parts:
+            cur = m.group(1)
+            parts[cur] = m.group(2).strip()
+        elif cur:
+            parts[cur] = (parts[cur] + " " + line.strip()).strip()
+        elif line.strip():
+            intro.append(line.strip())
+    if len(parts) < 2:
+        return "", {}
+    tidy = lambda v: re.sub(r"(\.\s*)+$", ".", v.rstrip(" :"))  # bỏ ". ." / " :" thừa do bản quét
+    return "\n".join(intro), {k: tidy(v) for k, v in parts.items()}
+
+
 def _show_answer_body(q: dict, chosen: list[str]):
     correct = sorted(chosen) == sorted(q["answer"])
     if correct:
         st.success("✅ Correct!")
     else:
         st.error(f"❌ Not quite. Correct answer: **{', '.join(q['answer'])}**")
+    intro, per_option = split_explanation(q["explanation"], [o["label"] for o in q["options"]])
+    if per_option:
+        # sách giải thích từng phương án: mỗi phương án một thẻ, kèm lý do đúng/sai ngay bên cạnh
+        st.markdown("**Why each option is right or wrong** *(from the book)*")
+        for o in q["options"]:
+            lb = o["label"]
+            why = per_option.get(lb, "").replace("\n", "  \n")
+            if lb in q["answer"]:
+                head = f"✅ **{lb}. {o['text']}**" + (" — *your answer*" if lb in chosen else "")
+                st.success(f"{head}  \n**Why it's right:** {why}" if why else head)
+            elif lb in chosen:
+                head = f"❌ **{lb}. {o['text']}** — *your answer*"
+                st.error(f"{head}  \n**Why it's wrong:** {why}" if why else head)
+            else:
+                with st.container(border=True):
+                    st.markdown(f"▫️ **{lb}. {o['text']}**" + (f"  \n**Why not:** {why}" if why else ""))
+        if intro:
+            st.info(intro.replace("\n", "  \n"))
+        return
     lines = []
     for o in q["options"]:
         lb = o["label"]
