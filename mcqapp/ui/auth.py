@@ -36,24 +36,24 @@ def require_login() -> bool:
     """Trả về True nếu được phép vào app. Nếu chưa đăng nhập thì vẽ form đăng nhập và trả về False."""
     expected = configured_password()
     if expected is None:
-        st.sidebar.warning("Chưa đặt mật khẩu (APP_PASSWORD): ai có link cũng vào được.", icon="🔓")
+        st.sidebar.warning("No password set (APP_PASSWORD): anyone with the link can open the app.", icon="🔓")
         return True
     if st.session_state.get("authenticated"):
-        if st.sidebar.button("Đăng xuất", icon="🔒"):
+        if st.sidebar.button("Log out", icon="🔒"):
             st.session_state.clear()
             st.rerun()
         return True
 
     _, mid, _ = st.columns([1, 2, 1])
     with mid:
-        st.title("📘 Luyện trắc nghiệm")
+        st.title("📘 MCQ Practice")
         locked_until = st.session_state.get("locked_until", 0)
         if time.time() < locked_until:
-            st.error(f"Nhập sai quá nhiều lần. Thử lại sau {int(locked_until - time.time()) + 1} giây.")
+            st.error(f"Too many wrong attempts. Try again in {int(locked_until - time.time()) + 1} seconds.")
             return False
         with st.form("login"):
-            pw = st.text_input("Mật khẩu", type="password")
-            ok = st.form_submit_button("Đăng nhập", type="primary", width="stretch")
+            pw = st.text_input("Password", type="password")
+            ok = st.form_submit_button("Log in", type="primary", width="stretch")
         if ok:
             if password_matches(pw, expected):
                 st.session_state["authenticated"] = True
@@ -65,5 +65,5 @@ def require_login() -> bool:
             if failed >= MAX_ATTEMPTS:
                 st.session_state["locked_until"] = time.time() + LOCK_SECONDS
                 st.session_state["failed"] = 0
-            st.error("Sai mật khẩu.")
+            st.error("Wrong password.")
     return False

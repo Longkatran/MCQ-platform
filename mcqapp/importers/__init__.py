@@ -21,16 +21,16 @@ def parse_with_rules(filename: str, data: bytes, page_range=None, ocr_lang: str 
     apply_answer_checks(result, pages)
     if result.n_needs_review:
         result.warnings.append(
-            f"{result.n_needs_review} câu có đáp án chưa chắc chắn (OCR) — xem ảnh gốc và xác nhận trong mục "
-            "Ngân hàng câu hỏi. Các câu này chưa được đưa vào luyện tập."
+            f"{result.n_needs_review} questions have an uncertain answer (OCR) — check the original image and confirm "
+            "them in the Question bank. They are left out of practice until then."
         )
     if filename.lower().endswith(".pdf") and pdf_text_ratio(pages) < 0.5:
         if ocr_lang and not ocr_available():
-            result.warnings.insert(0, "PDF là bản scan nhưng máy chưa cài Tesseract OCR. Cài Tesseract hoặc dùng chế độ AI.")
+            result.warnings.insert(0, "This PDF is scanned, but Tesseract OCR is not installed. Install Tesseract or use AI mode.")
         else:
-            result.warnings.insert(0, "PDF là bản scan và OCR không đọc được nhiều chữ. Hãy thử chế độ AI.")
+            result.warnings.insert(0, "This PDF is scanned and OCR could not read much text. Try AI mode.")
     if not result.questions:
-        result.warnings.insert(0, "Không nhận ra câu hỏi nào theo định dạng chuẩn. Hãy thử chế độ AI.")
+        result.warnings.insert(0, "No questions found in a recognized format. Try AI mode.")
     return result
 
 

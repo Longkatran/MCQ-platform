@@ -57,6 +57,14 @@ CREATE TABLE IF NOT EXISTS attempts (
 );
 CREATE INDEX IF NOT EXISTS idx_attempts_q ON attempts(question_id, answered_at);
 CREATE INDEX IF NOT EXISTS idx_attempts_time ON attempts(answered_at);
+CREATE TABLE IF NOT EXISTS insights (
+    question_id INTEGER NOT NULL REFERENCES questions(id) ON DELETE CASCADE,
+    language TEXT NOT NULL,
+    notes_json TEXT NOT NULL,
+    model TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (question_id, language)
+);
 CREATE TABLE IF NOT EXISTS review (
     question_id INTEGER PRIMARY KEY REFERENCES questions(id) ON DELETE CASCADE,
     box INTEGER NOT NULL,
@@ -124,7 +132,7 @@ def add_book(conn, title: str, filename: str, method: str, questions: list[Parse
                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (
                     book_id,
-                    q.chapter.strip() or "(Không rõ chương)",
+                    q.chapter.strip() or "(No chapter)",
                     q.topic.strip(),
                     q.number,
                     q.stem,
@@ -238,7 +246,7 @@ def confirm_answer(conn, qid: int) -> None:
 
 def report_wrong_answer(conn, qid: int, note: str = "") -> None:
     """Người dùng nghi đáp án sai: tạm loại khỏi luyện tập cho tới khi kiểm tra lại."""
-    reason = "Bạn báo đáp án có thể sai" + (f": {note}" if note else "")
+    reason = "You reported this answer as possibly wrong" + (f": {note}" if note else "")
     with conn:
         conn.execute("UPDATE questions SET needs_review=1, review_reason=? WHERE id=?", (reason, qid))
 
@@ -249,6 +257,33 @@ def count_needs_review(conn, book_ids: list[int] | None = None) -> int:
         sql += f" AND book_id IN ({','.join('?' * len(book_ids))})"
         params = list(book_ids)
     return conn.execute(sql, params).fetchone()[0]
+
+
+def get_insight(conn, qid: int, language: str) -> dict | None:
+    row = conn.execute("SELECT notes_json FROM insights WHERE question_id=? AND language=?", (qid, language)).fetchone()
+    return json.loads(row["notes_json"]) if row else None
+
+
+def save_insight(conn, qid: int, language: str, notes: dict, model: str) -> None:
+    with conn:
+        conn.execute(
+            """INSERT INTO insights(question_id, language, notes_json, model, created_at) VALUES (?,?,?,?,?)
+               ON CONFLICT(question_id, language) DO UPDATE SET notes_json=excluded.notes_json,
+                   model=excluded.model, created_at=excluded.created_at""",
+            (qid, language, json.dumps(notes, ensure_ascii=False), model, now().isoformat()),
+        )
+
+
+def delete_insight(conn, qid: int, language: str) -> None:
+    with conn:
+        conn.execute("DELETE FROM insights WHERE question_id=? AND language=?", (qid, language))
+
+
+def questions_without_insight(conn, language: str, book_ids: list[int] | None = None,
+                              chapters: list[str] | None = None) -> list[dict]:
+    qs = [q for q in find_questions(conn, book_ids=book_ids, chapters=chapters) if q["practicable"]]
+    have = {r[0] for r in conn.execute("SELECT question_id FROM insights WHERE language=?", (language,))}
+    return [q for q in qs if q["id"] not in have]
 
 
 def set_flag(conn, qid: int, flagged: bool) -> None:
@@ -306,14 +341,14 @@ def record_attempt(conn, qid: int, chosen: list[str], is_correct: bool, seconds:
 
 
 PRACTICE_MODES = {
-    "smart": "Thông minh (đến hạn ôn → câu hay sai → câu mới)",
-    "due": "Ôn tập câu đến hạn",
-    "weak": "Tập trung điểm yếu",
-    "new": "Câu mới chưa làm",
-    "wrong": "Làm lại câu đã sai",
-    "flagged": "Câu đã đánh dấu",
-    "random": "Ngẫu nhiên",
-    "exam": "Thi thử (chấm điểm cuối bài)",
+    "smart": "Smart (due for review → often wrong → new)",
+    "due": "Review due questions",
+    "weak": "Focus on weak areas",
+    "new": "New questions",
+    "wrong": "Redo wrong answers",
+    "flagged": "Flagged questions",
+    "random": "Random",
+    "exam": "Mock exam (scored at the end)",
 }
 
 

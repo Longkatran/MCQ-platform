@@ -22,13 +22,13 @@ def test_text_pdf_answers_are_trusted():
 def test_ocr_answers_need_two_matching_reads():
     pages = [Page(1, TWO, ocr=True, answer_checks=[
         AnswerCheck("B is the correct answer.", ["B"], True),
-        AnswerCheck("A is the correct answer.", ["A"], False, "Hai lần đọc chữ cái đáp án không khớp (A và D)", b"png"),
+        AnswerCheck("A is the correct answer.", ["A"], False, "The two reads of the answer letter disagree (A vs D)", b"png"),
     ])]
     r = merge_answers(parse_pages(pages))
     apply_answer_checks(r, pages)
     q1, q2 = r.questions
     assert not q1.needs_review
-    assert q2.needs_review and "không khớp" in q2.review_reason and q2.evidence_png == b"png"
+    assert q2.needs_review and "disagree" in q2.review_reason and q2.evidence_png == b"png"
 
 
 def test_ocr_answer_without_check_is_flagged():
@@ -41,7 +41,7 @@ def test_ocr_answer_without_check_is_flagged():
 def test_conflicting_inline_answer_and_answer_key_is_flagged():
     text = "Câu 1. Một?\nA. x\nB. y\nĐáp án: A\nĐÁP ÁN\n1.B\n"
     q = parse_and_merge(text).questions[0]
-    assert q.answer == ["A"] and q.needs_review and "khác bảng đáp án" in q.review_reason
+    assert q.answer == ["A"] and q.needs_review and "differs from the answer key" in q.review_reason
 
 
 def test_answer_key_matched_only_by_order_is_flagged():

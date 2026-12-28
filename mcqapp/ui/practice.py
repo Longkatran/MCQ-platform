@@ -6,6 +6,7 @@ import streamlit as st
 
 from .. import analytics, db
 from .common import book_filter_sidebar, get_conn, pct
+from .insight_view import notes_language, notes_panel
 
 STATE = "practice"
 
@@ -13,7 +14,8 @@ STATE = "practice"
 def render():
     conn = get_conn()
     book_ids = book_filter_sidebar(conn)
-    st.title("✍️ Luyện tập")
+    st.session_state["_notes_lang"] = notes_language()
+    st.title("✍️ Practice")
     p = st.session_state.get(STATE)
     if p is None:
         _setup(conn, book_ids)
@@ -30,12 +32,12 @@ def _setup(conn, book_ids):
     n_review = db.count_needs_review(conn, book_ids)
     if n_review:
         st.warning(
-            f"{n_review} câu đang **chờ kiểm tra đáp án** nên chưa được đưa vào luyện tập. "
-            "Vào **Ngân hàng câu hỏi** → tích *Cần kiểm tra đáp án* để đối chiếu với ảnh trong sách.",
+            f"{n_review} questions are **waiting for an answer check**, so they are not used for practice yet. "
+            "Go to **Question bank** → tick *Answer to check* to compare them with the image from the book.",
             icon="🔍",
         )
     if not pool:
-        st.info("Chưa có câu hỏi nào có đáp án. Hãy vào **Nhập sách** trước.")
+        st.info("No questions with a verified answer yet. Go to **Import a book** first.")
         return
     now_iso = db.now().isoformat()
     n_due = sum(1 for q in pool if q["due_at"] and q["due_at"] <= now_iso)
@@ -43,31 +45,31 @@ def _setup(conn, book_ids):
     n_wrong = sum(1 for q in pool if q["n_wrong"])
     n_flag = sum(1 for q in pool if q["flagged"])
     c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Đến hạn ôn", n_due)
-    c2.metric("Chưa làm", n_new)
-    c3.metric("Từng làm sai", n_wrong)
-    c4.metric("Đã đánh dấu", n_flag)
+    c1.metric("Due for review", n_due)
+    c2.metric("New", n_new)
+    c3.metric("Answered wrong before", n_wrong)
+    c4.metric("Flagged", n_flag)
 
     preset = st.session_state.pop("practice_preset", None) or {}
     modes = list(db.PRACTICE_MODES)
     with st.form("setup"):
         mode = st.selectbox(
-            "Chế độ", modes, index=modes.index(preset.get("mode", "smart")), format_func=db.PRACTICE_MODES.get
+            "Mode", modes, index=modes.index(preset.get("mode", "smart")), format_func=db.PRACTICE_MODES.get
         )
         all_ch = db.chapters(conn, book_ids)
         chs = st.multiselect(
-            "Giới hạn trong chương (để trống = tất cả)", all_ch,
-            default=[c for c in preset.get("chapters", []) if c in all_ch], placeholder="Tất cả chương",
+            "Limit to chapters (empty = all)", all_ch,
+            default=[c for c in preset.get("chapters", []) if c in all_ch], placeholder="All chapters",
         )
-        n = st.slider("Số câu", 5, 100, preset.get("n", 20), step=5)
-        go = st.form_submit_button("Bắt đầu", type="primary")
-    with st.expander("Các chế độ hoạt động thế nào?"):
+        n = st.slider("Number of questions", 5, 100, preset.get("n", 20), step=5)
+        go = st.form_submit_button("Start", type="primary")
+    with st.expander("How do the modes work?"):
         st.markdown(
             """
-- **Thông minh**: ưu tiên câu đến hạn ôn, rồi câu hay sai chưa thuộc, rồi câu mới. Nên dùng hằng ngày.
-- **Ôn tập câu đến hạn**: theo lịch lặp lại ngắt quãng. Câu trả lời đúng sẽ được hẹn ôn lại sau 1 → 3 → 7 → 16 → 35 ngày; trả lời sai thì phải ôn lại ngay.
-- **Tập trung điểm yếu**: lấy câu từ các chương có độ chính xác gần đây thấp và các câu bạn hay sai.
-- **Thi thử**: không hiện đáp án từng câu, chấm điểm ở cuối bài.
+- **Smart**: questions due for review first, then ones you often get wrong and haven't mastered, then new ones. Best for daily practice.
+- **Review due questions**: follows the spaced-repetition schedule. A correct answer is scheduled again after 1 → 3 → 7 → 16 → 35 days; a wrong answer comes back right away.
+- **Focus on weak areas**: questions from chapters with low recent accuracy and questions you often get wrong.
+- **Mock exam**: no answer is shown after each question; you get a score at the end.
 """
         )
     if not go:
@@ -77,7 +79,7 @@ def _setup(conn, book_ids):
         weak = analytics.weak_groups(analytics.group_stats(conn, "chapter", book_ids))
     ids = db.pick_questions(conn, mode, n, book_ids=book_ids, chapter_filter=chs or None, weak_chapters=weak)
     if not ids:
-        st.warning("Không có câu nào phù hợp với chế độ này. Hãy chọn chế độ khác (vd *Câu mới chưa làm*).")
+        st.warning("No questions match this mode. Try another mode (e.g. *New questions*).")
         return
     _start(conn, mode, ids)
     st.rerun()
@@ -107,20 +109,20 @@ def _question(conn, p):
     done = qid in p["results"]
 
     top = st.columns([4, 1])
-    top[0].progress(p["idx"] / len(p["ids"]), f"Câu {p['idx'] + 1}/{len(p['ids'])} · {db.PRACTICE_MODES[p['mode']]}")
-    if top[1].button("Kết thúc", help="Dừng và xem kết quả"):
+    top[0].progress(p["idx"] / len(p["ids"]), f"Question {p['idx'] + 1}/{len(p['ids'])} · {db.PRACTICE_MODES[p['mode']]}")
+    if top[1].button("Finish", help="Stop and see your results"):
         p["ids"] = p["ids"][: p["idx"] + (1 if done else 0)]
         p["idx"] = len(p["ids"])
         st.rerun()
 
-    meta = f"{q['book_title']} · {q['chapter']}" + (f" · Câu {q['number']}" if q["number"] else "")
+    meta = f"{q['book_title']} · {q['chapter']}" + (f" · Q{q['number']}" if q["number"] else "")
     if q["topic"]:
         meta += f" · {q['topic']}"
     st.caption(meta)
     st.markdown(f"#### {q['stem']}")
     multi = len(q["answer"]) > 1
     if multi:
-        st.caption(f"Chọn {len(q['answer'])} đáp án đúng.")
+        st.caption(f"Choose {len(q['answer'])} correct answers.")
 
     key = f"ans_{p['session_id']}_{qid}"
     labels = [o["label"] for o in q["options"]]
@@ -130,12 +132,12 @@ def _question(conn, p):
             chosen = [lb for lb in labels if st.checkbox(f"**{lb}.** {texts[lb]}", key=f"{key}_{lb}")]
         else:
             pick = st.radio(
-                "Chọn đáp án", labels, index=None, key=key, format_func=lambda lb: f"{lb}. {texts[lb]}",
+                "Choose an answer", labels, index=None, key=key, format_func=lambda lb: f"{lb}. {texts[lb]}",
                 label_visibility="collapsed",
             )
             chosen = [pick] if pick else []
         cols = st.columns([1, 1, 4])
-        if cols[0].button("Trả lời", type="primary", disabled=not chosen):
+        if cols[0].button("Submit", type="primary", disabled=not chosen):
             correct = sorted(chosen) == sorted(q["answer"])
             seconds = round(time.time() - p["shown_at"], 1)
             db.record_attempt(conn, qid, chosen, correct, seconds, p["session_id"])
@@ -143,7 +145,7 @@ def _question(conn, p):
             if exam:
                 _next(p)
             st.rerun()
-        if cols[1].button("Bỏ qua", help="Để câu này xuống cuối bài"):
+        if cols[1].button("Skip", help="Move this question to the end"):
             if p["idx"] < len(p["ids"]) - 1:
                 p["ids"].append(p["ids"].pop(p["idx"]))
                 p["shown_at"] = time.time()
@@ -155,19 +157,20 @@ def _question(conn, p):
     # Đã trả lời (chế độ luyện tập): hiện kết quả + lời giải
     r = p["results"][qid]
     _show_answer(q, r["chosen"])
-    cols = st.columns([1, 1, 1, 3])
-    if cols[0].button("Câu tiếp →", type="primary"):
+    notes_panel(conn, q, f"p{p['session_id']}_{qid}", st.session_state["_notes_lang"])
+    cols = st.columns([1, 1, 2, 2])
+    if cols[0].button("Next →", type="primary"):
         _next(p)
         st.rerun()
-    flag_label = "🚩 Bỏ đánh dấu" if q["flagged"] else "🚩 Đánh dấu"
-    if cols[1].button(flag_label, help="Đánh dấu câu để xem lại / sửa sau"):
+    flag_label = "🚩 Unflag" if q["flagged"] else "🚩 Flag"
+    if cols[1].button(flag_label, help="Flag this question to look at or edit later"):
         db.set_flag(conn, qid, not q["flagged"])
         st.rerun()
     if q["needs_review"]:
-        cols[2].caption("⚠️ Đã báo đáp án sai")
-    elif cols[2].button("⚠️ Báo đáp án sai", help="Tạm loại câu này khỏi luyện tập để bạn kiểm tra lại trong Ngân hàng câu hỏi"):
+        cols[2].caption("⚠️ Reported as wrong")
+    elif cols[2].button("⚠️ Report wrong answer", help="Take this question out of practice until you check it in the Question bank"):
         db.report_wrong_answer(conn, qid)
-        st.toast("Đã chuyển câu này sang mục cần kiểm tra")
+        st.toast("Moved this question to the answer-check list")
         st.rerun()
 
 
@@ -179,9 +182,9 @@ def _next(p):
 def _show_answer(q: dict, chosen: list[str]):
     correct = sorted(chosen) == sorted(q["answer"])
     if correct:
-        st.success("✅ Chính xác!")
+        st.success("✅ Correct!")
     else:
-        st.error(f"❌ Chưa đúng. Đáp án đúng: **{', '.join(q['answer'])}**")
+        st.error(f"❌ Not quite. Correct answer: **{', '.join(q['answer'])}**")
     lines = []
     for o in q["options"]:
         lb = o["label"]
@@ -196,9 +199,9 @@ def _show_answer(q: dict, chosen: list[str]):
     st.markdown("  \n".join(lines))
     if q["explanation"]:
         text = q["explanation"].replace("\n", "  \n")  # xuống dòng trong Markdown
-        st.info(f"**Giải thích:**  \n{text}" if "\n" in q["explanation"] else f"**Giải thích:** {text}")
+        st.info(f"**Explanation:**  \n{text}" if "\n" in q["explanation"] else f"**Explanation:** {text}")
     else:
-        st.caption("Sách không có lời giải cho câu này.")
+        st.caption("The book has no explanation for this question.")
 
 
 # ---------------- tổng kết ----------------
@@ -210,12 +213,12 @@ def _summary(conn, p):
     res = p["results"]
     n = len(res)
     n_ok = sum(r["correct"] for r in res.values())
-    st.subheader("Kết quả")
+    st.subheader("Results")
     c1, c2, c3 = st.columns(3)
-    c1.metric("Điểm", f"{n_ok}/{n}" + (f" ({pct(n_ok / n)})" if n else ""))
-    c2.metric("Thời gian", f"{(time.time() - p['started_at']) / 60:.1f} phút")
+    c1.metric("Score", f"{n_ok}/{n}" + (f" ({pct(n_ok / n)})" if n else ""))
+    c2.metric("Time", f"{(time.time() - p['started_at']) / 60:.1f} min")
     avg = sum(r["seconds"] for r in res.values()) / n if n else 0
-    c3.metric("Trung bình mỗi câu", f"{avg:.0f} giây")
+    c3.metric("Average per question", f"{avg:.0f} s")
 
     questions = {qid: db.get_question(conn, qid) for qid in res}
     questions = {k: v for k, v in questions.items() if v}
@@ -223,23 +226,23 @@ def _summary(conn, p):
     for qid, q in questions.items():
         by_ch.setdefault(q["chapter"], []).append(res[qid]["correct"])
     if len(by_ch) > 1:
-        st.markdown("**Theo chương**")
+        st.markdown("**By chapter**")
         st.dataframe(
-            [{"Chương": c, "Đúng": f"{sum(v)}/{len(v)}", "Tỉ lệ": pct(sum(v) / len(v))} for c, v in by_ch.items()],
+            [{"Chapter": c, "Correct": f"{sum(v)}/{len(v)}", "Rate": pct(sum(v) / len(v))} for c, v in by_ch.items()],
             hide_index=True,
             width="stretch",
         )
 
     wrong = [qid for qid in res if not res[qid]["correct"] and qid in questions]
     cols = st.columns(3)
-    if wrong and cols[0].button(f"🔁 Làm lại {len(wrong)} câu sai", type="primary"):
+    if wrong and cols[0].button(f"🔁 Redo {len(wrong)} wrong answers", type="primary"):
         _start(conn, "wrong", wrong)
         st.rerun()
-    if cols[1].button("Phiên mới"):
+    if cols[1].button("New session"):
         del st.session_state[STATE]
         st.rerun()
 
-    title = "Xem lại tất cả câu" if p["mode"] == "exam" else "Xem lại câu sai"
+    title = "Review all questions" if p["mode"] == "exam" else "Review wrong answers"
     review_ids = list(res) if p["mode"] == "exam" else wrong
     if review_ids:
         st.subheader(title)
@@ -251,3 +254,4 @@ def _summary(conn, p):
             with st.expander(f"{icon} {q['stem'][:120]}"):
                 st.markdown(f"**{q['stem']}**")
                 _show_answer(q, res[qid]["chosen"])
+                notes_panel(conn, q, f"s{p['session_id']}_{qid}", st.session_state["_notes_lang"])

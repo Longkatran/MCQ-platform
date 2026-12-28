@@ -13,7 +13,7 @@ MIN_ATTEMPTS = 5  # cần ít nhất chừng này lượt làm mới đánh giá
 RECENT_WINDOW = 20  # số lượt làm gần nhất dùng để tính "độ chính xác gần đây"
 STALE_DAYS = 14  # lâu chừng này không luyện → cần ôn lại
 
-STATUS_ORDER = ["Cần cải thiện", "Cần ôn tập", "Chưa luyện", "Đang luyện", "Khá", "Vững"]
+STATUS_ORDER = ["Needs improvement", "Due for revision", "Not started", "In progress", "Good", "Strong"]
 
 
 def _book_filter(book_ids, alias="q"):
@@ -118,23 +118,23 @@ def group_stats(conn, by: str = "chapter", book_ids=None, now: datetime | None =
 
 def _status(r: dict, now: datetime) -> tuple[str, str]:
     if r["n_seen"] == 0:
-        return "Chưa luyện", "Chưa làm câu nào"
+        return "Not started", "No questions answered yet"
     ra = r["recent_accuracy"]
     if r["n_attempts"] >= MIN_ATTEMPTS and ra is not None and ra < WEAK_ACCURACY:
-        return "Cần cải thiện", f"Đúng {ra:.0%} trong {min(r['n_attempts'], RECENT_WINDOW)} lượt gần nhất"
+        return "Needs improvement", f"{ra:.0%} correct in the last {min(r['n_attempts'], RECENT_WINDOW)} attempts"
     days_idle = (now - r["last_practiced"]).days if r["last_practiced"] is not None else None
     if r["n_due"] >= max(3, 0.2 * r["n_seen"]):
-        return "Cần ôn tập", f"{r['n_due']} câu đến hạn ôn"
+        return "Due for revision", f"{r['n_due']} questions due for review"
     if days_idle is not None and days_idle >= STALE_DAYS:
-        return "Cần ôn tập", f"{days_idle} ngày chưa luyện"
+        return "Due for revision", f"Not practised for {days_idle} days"
     if r["coverage"] < 0.5:
-        return "Đang luyện", f"Mới làm {r['coverage']:.0%} số câu"
+        return "In progress", f"Only {r['coverage']:.0%} of questions done"
     if ra is None or ra < WEAK_ACCURACY:
         # tỉ lệ đúng thấp nhưng chưa đủ lượt làm để kết luận là điểm yếu
-        return "Đang luyện", f"Đúng {ra or 0:.0%}, mới {r['n_attempts']} lượt (cần ≥{MIN_ATTEMPTS} để đánh giá)"
+        return "In progress", f"{ra or 0:.0%} correct, only {r['n_attempts']} attempts (needs ≥{MIN_ATTEMPTS} to rate)"
     if ra >= GOOD_ACCURACY and r["mastered"] >= 0.6:
-        return "Vững", f"Đúng {ra:.0%}, thành thạo {r['mastered']:.0%}"
-    return "Khá", f"Đúng {ra:.0%}"
+        return "Strong", f"{ra:.0%} correct, {r['mastered']:.0%} mastered"
+    return "Good", f"{ra:.0%} correct"
 
 
 def _priority(r: dict) -> float:
@@ -152,7 +152,7 @@ def _priority(r: dict) -> float:
 def weak_groups(df: pd.DataFrame, by: str = "chapter") -> list[str]:
     if df.empty:
         return []
-    return df[df["status"] == "Cần cải thiện"][by].tolist()
+    return df[df["status"] == "Needs improvement"][by].tolist()
 
 
 def daily_activity(conn, book_ids=None, days: int = 30, today: date | None = None) -> pd.DataFrame:
@@ -171,7 +171,7 @@ def daily_activity(conn, book_ids=None, days: int = 30, today: date | None = Non
 def mastery_distribution(conn, book_ids=None) -> pd.DataFrame:
     qs = questions_frame(conn, book_ids)
     labels = qs["box"].map(lambda b: srs.mastery_label(None if pd.isna(b) else int(b)))
-    order = ["Chưa làm", "Đang học", "Đang nhớ", "Thành thạo"]
+    order = ["Not seen", "Learning", "Remembering", "Mastered"]
     counts = labels.value_counts().reindex(order, fill_value=0)
     return counts.rename_axis("level").reset_index(name="count")
 
@@ -193,27 +193,27 @@ def hardest_questions(conn, book_ids=None, limit: int = 15) -> pd.DataFrame:
 def recommendations(ov: dict, chapters_df: pd.DataFrame, n_needs_review: int = 0) -> list[str]:
     tips: list[str] = []
     if ov["n_questions"] == 0:
-        return ["Hãy nhập sách đầu tiên ở mục **Nhập sách**."]
+        return ["Import your first book in **Import a book**."]
     if n_needs_review:
         tips.append(
-            f"🔍 **{n_needs_review} câu chờ kiểm tra đáp án** (chưa được luyện): vào *Ngân hàng câu hỏi* để xác nhận."
+            f"🔍 **{n_needs_review} questions have an answer to check** (left out of practice): confirm them in the *Question bank*."
         )
     if ov["n_due"]:
-        tips.append(f"Có **{ov['n_due']} câu đến hạn ôn**: làm chế độ *Ôn tập câu đến hạn* trước để không quên.")
+        tips.append(f"**{ov['n_due']} questions are due for review**: do *Review due questions* first so you don't forget them.")
     if not chapters_df.empty:
-        weak = chapters_df[chapters_df["status"] == "Cần cải thiện"]
+        weak = chapters_df[chapters_df["status"] == "Needs improvement"]
         for _, r in weak.head(3).iterrows():
-            tips.append(f"**{r['chapter']}** cần cải thiện ({r['reason']}). Đọc lại lý thuyết rồi dùng chế độ *Tập trung điểm yếu*.")
-        review = chapters_df[chapters_df["status"] == "Cần ôn tập"]
+            tips.append(f"**{r['chapter']}** needs improvement ({r['reason']}). Re-read the theory, then use *Focus on weak areas*.")
+        review = chapters_df[chapters_df["status"] == "Due for revision"]
         for _, r in review.head(3).iterrows():
-            tips.append(f"**{r['chapter']}** cần ôn lại ({r['reason']}).")
-        fresh = chapters_df[chapters_df["status"] == "Chưa luyện"]
+            tips.append(f"**{r['chapter']}** is due for revision ({r['reason']}).")
+        fresh = chapters_df[chapters_df["status"] == "Not started"]
         if len(fresh):
-            tips.append(f"Còn **{len(fresh)} chương chưa luyện**, ví dụ *{fresh.iloc[0]['chapter']}*.")
+            tips.append(f"**{len(fresh)} chapters not started yet**, for example *{fresh.iloc[0]['chapter']}*.")
     if ov["accuracy_7d"] is not None and ov["accuracy"] is not None and ov["accuracy_7d"] < ov["accuracy"] - 0.1:
-        tips.append("Độ chính xác 7 ngày qua giảm so với trung bình: nên làm chậm lại và đọc kỹ giải thích.")
+        tips.append("Your accuracy over the last 7 days is below your average: slow down and read the explanations carefully.")
     if ov["attempts_today"] == 0:
-        tips.append("Hôm nay chưa luyện câu nào. Chỉ cần 20 câu mỗi ngày để giữ chuỗi ngày học.")
+        tips.append("No practice yet today. Just 20 questions a day keeps your streak going.")
     if not tips:
-        tips.append("Tiến độ tốt! Tiếp tục chế độ *Thông minh* mỗi ngày.")
+        tips.append("Good progress! Keep doing *Smart* mode every day.")
     return tips

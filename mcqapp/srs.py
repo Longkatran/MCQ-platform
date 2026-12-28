@@ -23,9 +23,9 @@ def next_state(box: int | None, is_correct: bool, now: datetime) -> tuple[int, d
 
 def mastery_label(box: int | None) -> str:
     if box is None:
-        return "Chưa làm"
+        return "Not seen"
     if box >= MASTERED_BOX:
-        return "Thành thạo"
+        return "Mastered"
     if box >= 2:
-        return "Đang nhớ"
-    return "Đang học"
+        return "Remembering"
+    return "Learning"

@@ -47,8 +47,8 @@ def test_weak_chapter_detection_and_modes():
         db.record_attempt(conn, q["id"], ["A"], True, 5, None, at=t)
     df = analytics.group_stats(conn, "chapter", [book_id])
     status = dict(zip(df["chapter"], df["status"]))
-    assert status["Chương 1"] == "Cần cải thiện"
-    assert status["Chương 2"] != "Cần cải thiện"
+    assert status["Chương 1"] == "Needs improvement"
+    assert status["Chương 2"] != "Needs improvement"
     assert df.iloc[0]["chapter"] == "Chương 1"  # ưu tiên cao nhất
     assert analytics.weak_groups(df) == ["Chương 1"]
 
@@ -95,4 +95,4 @@ def test_low_accuracy_with_few_attempts_is_not_labelled_good():
             db.delete_question(conn, q["id"])
     df = analytics.group_stats(conn, "chapter", [book_id])
     row = df[df["chapter"] == "Chương 1"].iloc[0]
-    assert row["status"] == "Đang luyện" and "cần ≥5" in row["reason"]
+    assert row["status"] == "In progress" and "needs ≥5" in row["reason"]

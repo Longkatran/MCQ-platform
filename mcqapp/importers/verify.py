@@ -72,7 +72,7 @@ def ocr_page(img, lang: str) -> tuple[str, list[AnswerCheck]]:
 def _check_line(img, words: list[dict], cleaned: str, letters: list[str], after_label: bool) -> AnswerCheck:
     evidence = _crop_png(img, _union([w["box"] for w in words]), pad=10, max_width=1000)
     if len(letters) != 1:
-        return AnswerCheck(cleaned, letters, False, "Câu nhiều đáp án: cần xem lại", evidence)
+        return AnswerCheck(cleaned, letters, False, "Multiple-answer question: please check", evidence)
 
     # Tìm từ chứa chữ cái đáp án: "B" / "Bis" ở đầu dòng, hoặc chữ cái sau "Đáp án:" / "Answer:"
     candidates = list(enumerate(words))
@@ -82,7 +82,7 @@ def _check_line(img, words: list[dict], cleaned: str, letters: list[str], after_
     found = next(((i, w) for i, w in candidates if _LETTER_TOKEN.match(w["text"])), None)
     token = found[1] if found else None
     if token is None:
-        return AnswerCheck(cleaned, letters, False, "Không định vị được chữ cái đáp án trên ảnh", evidence)
+        return AnswerCheck(cleaned, letters, False, "Could not locate the answer letter in the image", evidence)
 
     first_read = _LETTER_TOKEN.match(token["text"]).group(1).translate(_OCR_FIX)
     # Khung chữ Tesseract trả về đôi khi chỉ bao nét dọc bên trái (B, D...): cắt tới sát từ kế tiếp
@@ -92,10 +92,10 @@ def _check_line(img, words: list[dict], cleaned: str, letters: list[str], after_
     if first_read != letters[0] or second_read != letters[0]:
         return AnswerCheck(
             cleaned, letters, False,
-            f"Hai lần đọc chữ cái đáp án không khớp ({first_read} và {second_read or '?'})", evidence,
+            f"The two reads of the answer letter disagree ({first_read} vs {second_read or '?'})", evidence,
         )
     if conf < MIN_CONFIDENCE:
-        return AnswerCheck(cleaned, letters, False, f"Độ tin cậy OCR thấp ({conf:.0f}%)", evidence)
+        return AnswerCheck(cleaned, letters, False, f"Low OCR confidence ({conf:.0f}%)", evidence)
     return AnswerCheck(cleaned, letters, True, "", evidence)
 
 
@@ -158,15 +158,15 @@ def apply_answer_checks(result, pages) -> None:
         if page is None or not page.ocr:
             continue  # chữ thật trong file: đáp án đúng như sách in
         if q.answer_source == "star":
-            q.flag("Đáp án lấy từ dấu * trên trang scan")
+            q.flag("Answer taken from a * mark on a scanned page")
             continue
         pool = pools.get(page_no, [])
         check = next((c for c in pool if c.line.strip() == line.strip()), None)
         if check is None:
-            q.flag("Không kiểm tra được dòng đáp án trên trang scan (vd đáp án lấy từ bảng)")
+            q.flag("Could not check the answer line on the scanned page (e.g. answer taken from a table)")
             continue
         pool.remove(check)
         if not check.verified:
             q.flag(check.reason, check.evidence_png)
         elif check.letters != q.answer:
-            q.flag(f"Đáp án khác lần đọc kiểm tra ({', '.join(check.letters)})", check.evidence_png)
+            q.flag(f"Answer differs from the check read ({', '.join(check.letters)})", check.evidence_png)

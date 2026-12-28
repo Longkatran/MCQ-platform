@@ -25,13 +25,13 @@ def merge_answers(result: ParseResult) -> ParseResult:
     def apply(q: ParsedQuestion, idx: int, weak: bool = False) -> None:
         e = entries[idx]
         if q.answer and e.answer and sorted(q.answer) != sorted(e.answer):
-            q.flag(f"Đáp án trong câu ({', '.join(q.answer)}) khác bảng đáp án ({', '.join(e.answer)})")
+            q.flag(f"Answer in the question ({', '.join(q.answer)}) differs from the answer key ({', '.join(e.answer)})")
         if not q.answer:
             q.answer = list(e.answer)
             q.answer_source = "key-order" if weak else "key"
             q.answer_line = e.answer_line
             if weak:
-                q.flag("Đáp án được ghép theo thứ tự với bảng đáp án (không khớp được theo chương và số câu)")
+                q.flag("Answer matched to the answer key by order only (chapter and question number did not match)")
         if e.explanation and not q.explanation:
             q.explanation = e.explanation
         used.add(idx)
@@ -88,7 +88,7 @@ def merge_answers(result: ParseResult) -> ParseResult:
 
     unused = len(entries) - len(used)
     if unused:
-        result.warnings.append(f"{unused} dòng đáp án không ghép được với câu hỏi nào.")
+        result.warnings.append(f"{unused} answer-key lines could not be matched to any question.")
     return _finalize(result)
 
 
@@ -121,7 +121,7 @@ def _drop_unanswered_duplicates(result: ParseResult) -> None:
     dropped = len(result.questions) - len(kept)
     if dropped:
         result.questions = kept
-        result.warnings.append(f"Đã bỏ {dropped} câu lặp lại (in lại từ các chương khác, ví dụ đề thi mẫu).")
+        result.warnings.append(f"Skipped {dropped} repeated questions (reprinted from other chapters, e.g. a sample exam).")
 
 
 def _finalize(result: ParseResult) -> ParseResult:
@@ -131,11 +131,11 @@ def _finalize(result: ParseResult) -> ParseResult:
         bad = [a for a in q.answer if a not in labels]
         if bad:
             result.warnings.append(
-                f"Câu {q.number} ({q.chapter or 'không rõ chương'}): đáp án {', '.join(bad)} không có trong các phương án."
+                f"Question {q.number} ({q.chapter or 'no chapter'}): answer {', '.join(bad)} is not one of the options."
             )
     missing = result.n_missing_answer
     if missing:
-        result.warnings.append(f"{missing} câu chưa có đáp án — sửa trong mục Ngân hàng câu hỏi trước khi luyện.")
+        result.warnings.append(f"{missing} questions have no answer — fix them in the Question bank before practising.")
     return result
 
 

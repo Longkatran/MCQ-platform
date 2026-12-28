@@ -14,6 +14,18 @@ Thả file sách (PDF, Word, TXT) đã có sẵn câu hỏi trắc nghiệm, đ�
 | 🔎 **Phân tích** | Độ chính xác gần đây theo chương/chủ đề, xếp loại 🔴 Cần cải thiện / 🟠 Cần ôn tập / 🟢 Vững, xu hướng theo ngày, những câu hay sai nhất. |
 | 📚 **Ngân hàng câu hỏi** | Tìm kiếm, sửa câu hỏi/đáp án/lời giải, đánh dấu, xóa; quản lý sách; xuất JSON. |
 
+Giao diện app bằng **tiếng Anh**. Sách tiếng Việt và tiếng Anh đều đọc được.
+
+### 🧠 Phân tích dễ nhớ (Study notes)
+
+Sau khi trả lời, bấm **🧠 Explain it simply**. Claude viết ghi chú ngắn **dựa trên đúng đáp án và lời giải của sách**
+(không bao giờ đổi đáp án), gồm: khái niệm cốt lõi, vì sao đáp án đúng, vì sao các phương án khác sai, bẫy đề thi
+(MOST/FIRST/BEST...), câu ghi nhớ, cách áp dụng khi làm việc, quy tắc chung cho câu tương tự. Chọn ngôn ngữ ghi chú
+(English/Tiếng Việt) ở thanh bên. Ghi chú được lưu, mỗi câu chỉ tốn phí một lần. Tab **Question bank → 🧠 Study notes**
+tạo ghi chú cho cả chương/cả sách (ước tính ~$0,02/câu với Claude Opus 5.5).
+
+Cần khóa API: thêm `ANTHROPIC_API_KEY = "sk-ant-..."` vào **Secrets** của app trên Streamlit.
+
 ### Hai cách đọc sách
 
 1. **Tự động theo định dạng** (miễn phí, offline): nhận ra các kiểu trình bày phổ biến:

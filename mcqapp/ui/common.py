@@ -9,14 +9,14 @@ from .. import db
 # Màu theo bộ palette tham chiếu (đã kiểm định cho người mù màu)
 BLUE = "#257de0"
 GRID = "rgba(128,128,128,0.18)"
-MASTERY_COLORS = {"Chưa làm": "#c9c9c9", "Đang học": "#9dc8f7", "Đang nhớ": "#519ced", "Thành thạo": "#1757ac"}
+MASTERY_COLORS = {"Not seen": "#c9c9c9", "Learning": "#9dc8f7", "Remembering": "#519ced", "Mastered": "#1757ac"}
 STATUS_ICON = {
-    "Cần cải thiện": "🔴",
-    "Cần ôn tập": "🟠",
-    "Chưa luyện": "⚪",
-    "Đang luyện": "🔵",
-    "Khá": "🟢",
-    "Vững": "✅",
+    "Needs improvement": "🔴",
+    "Due for revision": "🟠",
+    "Not started": "⚪",
+    "In progress": "🔵",
+    "Good": "🟢",
+    "Strong": "✅",
 }
 
 
@@ -30,9 +30,9 @@ def book_filter_sidebar(conn) -> list[int] | None:
     books = db.list_books(conn)
     if not books:
         return None
-    options = {b["id"]: f"{b['title']} ({b['n_questions']} câu)" for b in books}
+    options = {b["id"]: f"{b['title']} ({b['n_questions']} questions)" for b in books}
     chosen = st.sidebar.multiselect(
-        "Sách", list(options), format_func=options.get, key="book_filter", placeholder="Tất cả sách"
+        "Books", list(options), format_func=options.get, key="book_filter", placeholder="All books"
     )
     return chosen or None
 
@@ -87,17 +87,39 @@ APP_CSS = """
 }
 [data-testid="stFileUploaderDropzoneInstructions"] > div > span { font-size: 0; }
 [data-testid="stFileUploaderDropzoneInstructions"] > div > span::before {
-  content: "Kéo thả file sách vào đây"; display: block; font-size: 1.15rem; font-weight: 600; color: #1757ac;
+  content: "Drag and drop your book here"; display: block; font-size: 1.15rem; font-weight: 600; color: #1757ac;
 }
 [data-testid="stFileUploaderDropzoneInstructions"] > div > span::after {
-  content: "PDF (kể cả bản scan), Word, TXT hoặc JSON · tối đa 300 MB"; display: block;
+  content: "PDF (scanned too), Word, TXT or JSON · up to 300 MB"; display: block;
   font-size: .85rem; color: #666; margin-top: 4px;
 }
 [data-testid="stFileUploaderDropzone"] button p { font-size: 0; }
-[data-testid="stFileUploaderDropzone"] button p::after { content: "Chọn file từ máy"; font-size: .95rem; }
+[data-testid="stFileUploaderDropzone"] button p::after { content: "Choose a file"; font-size: .95rem; }
 </style>
 """
 
 
 def inject_css() -> None:
     st.html(APP_CSS)
+
+
+# Lý do "cần kiểm tra" của dữ liệu cũ được lưu bằng tiếng Việt: dịch khi hiển thị
+_OLD_REASONS = [
+    (r"Độ tin cậy OCR thấp \((\d+)%\)", r"Low OCR confidence (\1%)"),
+    (r"Hai lần đọc chữ cái đáp án không khớp \((\S+) và (\S+)\)", r"The two reads of the answer letter disagree (\1 vs \2)"),
+    (r"Bạn báo đáp án có thể sai", "You reported this answer as possibly wrong"),
+    (r"Đáp án trong câu \(([^)]*)\) khác bảng đáp án \(([^)]*)\)", r"Answer in the question (\1) differs from the answer key (\2)"),
+    (r"Đáp án được ghép theo thứ tự.*", "Answer matched to the answer key by order only"),
+    (r"Không kiểm tra được dòng đáp án.*", "Could not check the answer line on the scanned page"),
+    (r"Không định vị được chữ cái đáp án trên ảnh", "Could not locate the answer letter in the image"),
+    (r"Câu nhiều đáp án: cần xem lại", "Multiple-answer question: please check"),
+    (r"Đáp án lấy từ dấu \* trên trang scan", "Answer taken from a * mark on a scanned page"),
+]
+
+
+def english_reason(text: str) -> str:
+    import re
+
+    for pattern, repl in _OLD_REASONS:
+        text = re.sub(pattern, repl, text)
+    return text

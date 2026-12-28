@@ -10,21 +10,22 @@ from ..importers import SUPPORTED_EXTENSIONS, parse_json, parse_with_ai, parse_w
 from .common import get_conn, has_claude_credentials
 
 AI_MODELS = {
-    "claude-opus-5-5": "Claude Opus 5.5 — chính xác nhất (mặc định)",
-    "claude-sonnet-5-5": "Claude Sonnet 5.5 — rẻ hơn ~2 lần",
-    "claude-haiku-5-5": "Claude Haiku 5.5 — rẻ nhất, cho sách định dạng đơn giản",
+    "claude-opus-5-5": "Claude Opus 5.5 — most accurate (default)",
+    "claude-sonnet-5-5": "Claude Sonnet 5.5 — about half the cost",
+    "claude-haiku-5-5": "Claude Haiku 5.5 — cheapest, for simply formatted books",
 }
+OCR_LANGUAGES = {"eng": "English", "eng+vie": "English and Vietnamese", "vie": "Vietnamese"}
 
 
 def render():
     conn = get_conn()
-    st.title("📥 Nhập sách")
+    st.title("📥 Import a book")
     st.write(
-        "Thả file sách vào đây. Ứng dụng sẽ tách từng câu hỏi, các phương án, đáp án và lời giải "
-        "rồi lưu vào ngân hàng câu hỏi để bạn luyện tập."
+        "Drop a book file here. The app splits it into questions, options, answers and explanations "
+        "and saves them to your question bank for practice."
     )
 
-    up = st.file_uploader("File sách", type=[e.strip(".") for e in SUPPORTED_EXTENSIONS] + ["json"],
+    up = st.file_uploader("Book file", type=[e.strip(".") for e in SUPPORTED_EXTENSIONS] + ["json"],
                           label_visibility="collapsed")
     if up is None:
         _format_help()
@@ -34,71 +35,69 @@ def render():
     is_json = up.name.lower().endswith(".json")
     if not is_json:
         method = st.radio(
-            "Cách đọc sách",
+            "How to read the book",
             ["rules", "ai"],
             format_func={
-                "rules": "Tự động theo định dạng (miễn phí; PDF scan được nhận dạng chữ bằng OCR)",
-                "ai": "Dùng AI Claude (cho sách bố cục phức tạp, có hình) — tốn phí API",
+                "rules": "Automatic, by format (free; scanned PDFs are read with OCR)",
+                "ai": "Claude AI (for complex layouts or books with figures) — uses paid API",
             }.get,
             horizontal=False,
         )
-        page_range, ocr_lang = None, "eng+vie"
+        page_range, ocr_lang = None, "eng"
         if up.name.lower().endswith(".pdf"):
             n_pages = pdf_page_count(data)
             c1, c2, c3 = st.columns([1, 1, 2])
-            p_from = c1.number_input("Từ trang", 1, n_pages, 1)
-            p_to = c2.number_input("Đến trang", 1, n_pages, n_pages)
+            p_from = c1.number_input("From page", 1, n_pages, 1)
+            p_to = c2.number_input("To page", 1, n_pages, n_pages)
             if p_to < p_from:
-                st.error("“Đến trang” phải lớn hơn hoặc bằng “Từ trang”.")
+                st.error("“To page” must be greater than or equal to “From page”.")
                 return
             page_range = (int(p_from), int(p_to))
             if method == "rules":
-                ocr_lang = c3.selectbox(
-                    "Ngôn ngữ sách (cho OCR trang scan)", ["eng+vie", "vie", "eng"],
-                    format_func={"eng+vie": "Tiếng Việt và Anh", "vie": "Tiếng Việt", "eng": "Tiếng Anh"}.get,
-                )
+                ocr_lang = c3.selectbox("Book language (for OCR of scanned pages)", list(OCR_LANGUAGES),
+                                        format_func=OCR_LANGUAGES.get)
             st.caption(
-                f"Sách có {n_pages} trang. Bỏ qua các trang mục lục, lời nói đầu để đọc nhanh hơn. "
-                "Trang scan được nhận dạng chữ (OCR), mất khoảng 1–2 giây mỗi trang."
+                f"The book has {n_pages} pages. Skip the cover, contents and preface to read faster. "
+                "Scanned pages are read with OCR, about 1–2 seconds per page."
             )
         model = None
         if method == "ai":
             from ..importers.ai_parser import estimate_cost
 
-            model = st.selectbox("Mô hình", list(AI_MODELS), format_func=AI_MODELS.get)
+            model = st.selectbox("Model", list(AI_MODELS), format_func=AI_MODELS.get)
             n_chunks, cost = estimate_cost(up.name, data, page_range)
-            st.info(f"Sẽ gửi {n_chunks} đoạn tới Claude. Chi phí ước tính với Opus 5.5: khoảng **${cost}**.")
+            st.info(f"{n_chunks} chunks will be sent to Claude. Estimated cost with Opus 5.5: about **${cost}**.")
             if not has_claude_credentials():
                 st.warning(
-                    "Chưa thấy thông tin đăng nhập Anthropic. Chạy `ant auth login` trong terminal "
-                    "(hoặc đặt biến môi trường `ANTHROPIC_API_KEY`) rồi khởi động lại ứng dụng."
+                    "No Anthropic credentials found. Run `ant auth login` in a terminal "
+                    "(or set the `ANTHROPIC_API_KEY` environment variable), then restart the app."
                 )
     else:
         method, model = "json", None
 
-    if st.button("Đọc sách", type="primary"):
+    if st.button("Read book", type="primary"):
         try:
             if method == "json":
                 result = parse_json(data)
             elif method == "rules":
-                bar = st.progress(0.0, "Đang đọc...")
+                bar = st.progress(0.0, "Reading...")
 
                 def ocr_progress(i, n, label):
-                    bar.progress(i / max(n, 1), f"Đang nhận dạng chữ (OCR) {label}: {i}/{n} trang scan")
+                    bar.progress(i / max(n, 1), f"Running OCR on {label}: {i}/{n} scanned pages")
 
                 result = parse_with_rules(up.name, data, page_range=page_range, ocr_lang=ocr_lang,
                                           on_progress=ocr_progress)
                 bar.empty()
             else:
-                bar = st.progress(0.0, "Đang gửi tới Claude...")
+                bar = st.progress(0.0, "Sending to Claude...")
 
                 def progress(i, n, label):
-                    bar.progress(i / max(n, 1), f"Đang đọc {label} ({i}/{n})")
+                    bar.progress(i / max(n, 1), f"Reading {label} ({i}/{n})")
 
                 result = parse_with_ai(up.name, data, model=model, on_progress=progress, page_range=page_range)
                 bar.empty()
-        except Exception as e:  # hiển thị lỗi thân thiện thay vì trang lỗi
-            st.error(f"Không đọc được file: {e}")
+        except Exception as e:  # show a friendly error instead of a crash page
+            st.error(f"Could not read the file: {e}")
             return
         st.session_state["import_result"] = result
         st.session_state["import_meta"] = (up.name, method)
@@ -112,81 +111,84 @@ def render():
     n_ok = sum(q.has_answer for q in qs)
     n_review = result.n_needs_review
     c1, c2, c3, c4, c5 = st.columns(5)
-    c1.metric("Câu hỏi", len(qs))
-    c2.metric("Có đáp án", n_ok)
-    c3.metric("Đáp án chắc chắn", n_ok - n_review, help="Đáp án lấy từ chữ trong file, hoặc OCR đọc 2 lần độc lập đều khớp")
-    c4.metric("Cần kiểm tra", n_review, help="Đáp án OCR chưa chắc chắn: xác nhận trong Ngân hàng câu hỏi trước khi luyện")
-    c5.metric("Chương", len({q.chapter for q in qs}))
+    c1.metric("Questions", len(qs))
+    c2.metric("With answer", n_ok)
+    c3.metric("Verified answers", n_ok - n_review,
+              help="Answer taken from real text in the file, or read twice independently by OCR with matching results")
+    c4.metric("Needs review", n_review,
+              help="OCR answer not certain: confirm it in the Question bank before it is used for practice")
+    c5.metric("Chapters", len({q.chapter for q in qs}))
     for w in result.warnings[:20]:
         st.warning(w)
     if len(result.warnings) > 20:
-        st.caption(f"... và {len(result.warnings) - 20} cảnh báo khác.")
+        st.caption(f"... and {len(result.warnings) - 20} more warnings.")
     if not qs:
         return
 
     df = pd.DataFrame(
         [
             {
-                "Chương": q.chapter,
-                "Số": q.number,
-                "Câu hỏi": q.stem,
-                "Phương án": " | ".join(f"{o.label}. {o.text}" for o in q.options),
-                "Đáp án": (", ".join(q.answer) + (" 🔍" if q.needs_review else "")) or "❌ thiếu",
-                "Lời giải": q.explanation,
-                "Trang": q.page,
+                "Chapter": q.chapter,
+                "No.": q.number,
+                "Question": q.stem,
+                "Options": " | ".join(f"{o.label}. {o.text}" for o in q.options),
+                "Answer": (", ".join(q.answer) + (" 🔍" if q.needs_review else "")) or "❌ missing",
+                "Explanation": q.explanation,
+                "Page": q.page,
             }
             for q in qs
         ]
     )
-    st.subheader("Xem trước")
+    st.subheader("Preview")
     st.dataframe(df, width="stretch", height=380, hide_index=True)
 
-    with st.expander("Kiểm tra theo chương"):
-        by_ch = df.groupby("Chương", sort=False).agg(
-            Số_câu=("Câu hỏi", "size"), Thiếu_đáp_án=("Đáp án", lambda s: (s == "❌ thiếu").sum())
+    with st.expander("Check by chapter"):
+        by_ch = df.groupby("Chapter", sort=False).agg(
+            Questions=("Question", "size"), Missing_answer=("Answer", lambda s: (s == "❌ missing").sum())
         )
         st.dataframe(by_ch, width="stretch")
 
-    st.subheader("Lưu vào ngân hàng")
-    title = st.text_input("Tên sách", value=Path(up.name).stem.replace("_", " ").replace("-", " ").strip())
+    st.subheader("Save to question bank")
+    title = st.text_input("Book title", value=Path(up.name).stem.replace("_", " ").replace("-", " ").strip())
     if n_ok < len(qs):
-        st.caption(f"{len(qs) - n_ok} câu thiếu đáp án vẫn được lưu nhưng sẽ không xuất hiện khi luyện tập cho tới khi bạn bổ sung đáp án.")
-    if st.button("💾 Lưu sách", type="primary", disabled=not title.strip()):
+        st.caption(f"{len(qs) - n_ok} questions without an answer are saved too, but they are left out of "
+                   "practice until you add the answer.")
+    if st.button("💾 Save book", type="primary", disabled=not title.strip()):
         book_id, added = db.add_book(conn, title.strip(), up.name, meta[1], qs)
         st.session_state.pop("import_result", None)
-        st.success(f"Đã lưu {added} câu vào sách “{title}”. Vào mục **Luyện tập** để bắt đầu.")
+        st.success(f"Saved {added} questions to “{title}”. Go to **Practice** to start.")
         st.balloons()
 
 
 def _format_help():
-    with st.expander("Định dạng sách nào đọc được?", expanded=False):
+    with st.expander("Which book formats can be read?", expanded=False):
         st.markdown(
             """
-Chế độ **tự động** nhận ra hầu hết sách có cấu trúc rõ ràng, ví dụ:
+**Automatic** mode recognizes most clearly structured books, in English or Vietnamese, for example:
 
 ```text
-CHƯƠNG 1: SINH LÝ TIM MẠCH
-Câu 1. Nút xoang nhĩ nằm ở vị trí nào?        (hoặc "1.", "Question 1:")
-A. Thành nhĩ phải      B. Vách liên thất       (mỗi dòng một phương án hoặc chung dòng)
-C. Thành nhĩ trái      D. Đáy thất phải
-Đáp án: A                                       (hoặc "Answer: A", "ĐA: A", hoặc *A. đánh dấu sao)
-Giải thích: ...                                 (hoặc "Lời giải:", "Explanation:")
+CHAPTER 1: CARDIOVASCULAR PHYSIOLOGY            (or "DOMAIN 1—...", "Chương 1")
+1. Where is the sinoatrial node located?         (or "Question 1:", "Câu 1.")
+A. Right atrial wall   B. Interventricular septum  (one option per line, or several per line)
+C. Left atrial wall    D. Right ventricle
+D is the correct answer.                         (or "Answer: D", "Đáp án: D", or a *starred option)
+Justification: ...                               (or "Explanation:", "Giải thích:")
 ```
 
-Đáp án/lời giải đặt riêng ở **cuối chương hoặc cuối sách** cũng được:
+Answers and explanations printed separately at the **end of a chapter or the book** work too:
 
 ```text
-ĐÁP ÁN                    ĐÁP ÁN VÀ LỜI GIẢI
-1.A  2.C  3.B   hoặc      Câu 1: A. Vì ...
+ANSWER KEY                 ANSWERS AND EXPLANATIONS
+1.A  2.C  3.B     or       1. A. Because ...
 ```
 
-**PDF scan** (mỗi trang là ảnh) cũng đọc được ở chế độ tự động: app nhận dạng chữ bằng OCR (khoảng 1–2 giây mỗi trang)
-và **đọc chữ cái đáp án hai lần** để kiểm tra. Câu nào đáp án chưa chắc chắn sẽ được đánh dấu 🔍 *Cần kiểm tra*,
-kèm ảnh gốc trong sách, và chưa được đưa vào luyện tập cho tới khi bạn xác nhận.
+**Scanned PDFs** (every page is an image) also work in automatic mode: the app reads the text with OCR
+(about 1–2 seconds per page) and **reads each answer letter twice** to check it. Questions whose answer is not certain
+are marked 🔍 *Needs review*, shown with the original image from the book, and left out of practice until you confirm them.
 
-Nếu sách có **hình vẽ**, bố cục phức tạp, hoặc chế độ tự động báo nhiều câu thiếu đáp án, hãy thử chế độ **AI Claude**.
-Sau khi đọc, bạn luôn được xem trước và có thể sửa từng câu trong mục **Ngân hàng câu hỏi**.
+If the book has **figures**, a complex layout, or automatic mode reports many missing answers, try **Claude AI** mode.
+After reading, you always get a preview, and you can edit any question in the **Question bank**.
 
-File **JSON** xuất từ ứng dụng (hoặc cùng cấu trúc) cũng nhập lại được.
+**JSON** files exported from the app (or with the same structure) can be imported again.
 """
         )

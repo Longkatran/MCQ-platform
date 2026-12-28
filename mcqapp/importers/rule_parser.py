@@ -120,8 +120,8 @@ class _Parser:
         if q is None:
             return
         if len(q.options) < 2:
-            label = f"Câu {q.number}" if q.number is not None else "Một câu hỏi"
-            self.warnings.append(f"{label} ({q.chapter or 'không rõ chương'}): không tìm thấy đủ phương án, đã bỏ qua.")
+            label = f"Question {q.number}" if q.number is not None else "A question"
+            self.warnings.append(f"{label} ({q.chapter or 'no chapter'}): not enough options found, skipped.")
             return
         if not q.answer and self.stars and len(self.stars) < len(q.options):
             q.answer = sorted(self.stars)

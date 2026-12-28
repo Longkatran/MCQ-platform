@@ -41,4 +41,4 @@ def test_certification_book_format_with_ocr_noise():
     assert r.questions[3].options[0].text == "first option"
     assert "Rights Reserved" not in " ".join(x.explanation for x in r.questions)
     assert "Logo junk" not in " ".join(x.explanation + x.stem for x in r.questions)
-    assert any("lặp lại" in w for w in r.warnings)  # câu trong đề thi mẫu bị bỏ vì trùng
+    assert any("repeated" in w for w in r.warnings)  # câu trong đề thi mẫu bị bỏ vì trùng

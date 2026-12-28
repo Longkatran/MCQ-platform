@@ -84,7 +84,7 @@ def test_answer_on_next_line_after_label():
 def test_question_without_options_is_reported():
     r = parse("Câu 1. Câu tự luận không có phương án.\nCâu 2. b?\nA. x\nB. y\nĐáp án: A\n")
     assert len(r.questions) == 1
-    assert any("không tìm thấy đủ phương án" in w for w in r.warnings)
+    assert any("not enough options" in w for w in r.warnings)
 
 
 def test_json_import_reference_dataset_format():

@@ -10,85 +10,85 @@ from .common import BLUE, MASTERY_COLORS, STATUS_ICON, book_filter_sidebar, get_
 def render():
     conn = get_conn()
     book_ids = book_filter_sidebar(conn)
-    st.title("📊 Tổng quan")
+    st.title("📊 Dashboard")
     ov = analytics.overview(conn, book_ids)
     if ov["n_questions"] == 0:
-        st.info("Chưa có sách nào. Vào mục **Nhập sách** để thả file sách vào.")
+        st.info("No books yet. Go to **Import a book** and drop in a book file.")
         return
 
     c = st.columns(5)
-    c[0].metric("Tổng số câu", ov["n_questions"])
-    c[1].metric("Đã làm", f"{ov['n_seen']} ({pct(ov['n_seen'] / ov['n_questions'])})")
-    c[2].metric("Thành thạo", f"{ov['n_mastered']} ({pct(ov['n_mastered'] / ov['n_questions'])})")
-    c[3].metric("Đến hạn ôn", ov["n_due"])
-    c[4].metric("Chuỗi ngày học", f"{ov['streak_days']} ngày")
+    c[0].metric("Questions", ov["n_questions"])
+    c[1].metric("Answered", f"{ov['n_seen']} ({pct(ov['n_seen'] / ov['n_questions'])})")
+    c[2].metric("Mastered", f"{ov['n_mastered']} ({pct(ov['n_mastered'] / ov['n_questions'])})")
+    c[3].metric("Due for review", ov["n_due"])
+    c[4].metric("Study streak", f"{ov['streak_days']} days")
     c = st.columns(5)
-    c[0].metric("Độ chính xác", pct(ov["accuracy"]))
+    c[0].metric("Accuracy", pct(ov["accuracy"]))
     c[1].metric(
-        "Độ chính xác 7 ngày",
+        "Accuracy, last 7 days",
         pct(ov["accuracy_7d"]),
-        None if ov["accuracy_7d"] is None or ov["accuracy"] is None else f"{(ov['accuracy_7d'] - ov['accuracy']) * 100:+.0f} điểm %",
+        None if ov["accuracy_7d"] is None or ov["accuracy"] is None else f"{(ov['accuracy_7d'] - ov['accuracy']) * 100:+.0f} pts",
     )
-    c[2].metric("Lượt làm hôm nay", ov["attempts_today"])
-    c[3].metric("Tổng lượt làm", ov["n_attempts"])
-    c[4].metric("Thời gian học", f"{ov['minutes_total']:.0f} phút")
+    c[2].metric("Answered today", ov["attempts_today"])
+    c[3].metric("Total attempts", ov["n_attempts"])
+    c[4].metric("Study time", f"{ov['minutes_total']:.0f} min")
 
     ch = analytics.group_stats(conn, "chapter", book_ids)
-    st.subheader("Gợi ý hôm nay")
+    st.subheader("Today's suggestions")
     from .. import db
 
     for tip in analytics.recommendations(ov, ch, db.count_needs_review(conn, book_ids)):
         st.markdown(f"- {tip}")
     b = st.columns(3)
-    if b[0].button("▶ Luyện chế độ Thông minh", type="primary"):
+    if b[0].button("▶ Practise in Smart mode", type="primary"):
         _go_practice({"mode": "smart"})
     weak = analytics.weak_groups(ch)
-    if weak and b[1].button("🎯 Luyện điểm yếu"):
+    if weak and b[1].button("🎯 Practise weak areas"):
         _go_practice({"mode": "weak"})
-    if ov["n_due"] and b[2].button("🔁 Ôn câu đến hạn"):
+    if ov["n_due"] and b[2].button("🔁 Review due questions"):
         _go_practice({"mode": "due"})
 
-    st.subheader("Tình trạng từng chương")
+    st.subheader("Chapter status")
     if not ch.empty:
         view = ch.assign(
             **{
-                "Trạng thái": ch["status"].map(lambda s: f"{STATUS_ICON.get(s, '')} {s}"),
-                "Lý do": ch["reason"],
-                "Đã làm": ch["coverage"],
-                "Đúng gần đây": ch["recent_accuracy"],
-                "Thành thạo": ch["mastered"],
-                "Đến hạn": ch["n_due"],
+                "Status": ch["status"].map(lambda s: f"{STATUS_ICON.get(s, '')} {s}"),
+                "Why": ch["reason"],
+                "Done": ch["coverage"],
+                "Recent accuracy": ch["recent_accuracy"],
+                "Mastered": ch["mastered"],
+                "Due": ch["n_due"],
             }
         )
-        cols = ["book_title", "chapter", "Trạng thái", "Lý do", "n_questions", "Đã làm", "Đúng gần đây", "Thành thạo", "Đến hạn"]
+        cols = ["book_title", "chapter", "Status", "Why", "n_questions", "Done", "Recent accuracy", "Mastered", "Due"]
         st.dataframe(
             view[cols],
             hide_index=True,
             width="stretch",
             column_config={
-                "book_title": "Sách",
-                "chapter": "Chương",
-                "n_questions": "Số câu",
-                "Đã làm": st.column_config.ProgressColumn(format="percent", min_value=0, max_value=1),
-                "Đúng gần đây": st.column_config.ProgressColumn(format="percent", min_value=0, max_value=1),
-                "Thành thạo": st.column_config.ProgressColumn(format="percent", min_value=0, max_value=1),
+                "book_title": "Book",
+                "chapter": "Chapter",
+                "n_questions": "Questions",
+                "Done": st.column_config.ProgressColumn(format="percent", min_value=0, max_value=1),
+                "Recent accuracy": st.column_config.ProgressColumn(format="percent", min_value=0, max_value=1),
+                "Mastered": st.column_config.ProgressColumn(format="percent", min_value=0, max_value=1),
             },
         )
-        st.caption("Bảng được sắp theo mức ưu tiên ôn luyện: dòng trên cùng là phần nên học trước.")
+        st.caption("Sorted by study priority: the top row is what to study first.")
 
     left, right = st.columns([3, 2])
     with left:
         daily = analytics.daily_activity(conn, book_ids, days=30)
-        fig = px.bar(daily, x="date", y="attempts", title="Số câu làm mỗi ngày (30 ngày)",
-                     labels={"date": "", "attempts": "Số câu"}, color_discrete_sequence=[BLUE])
-        fig.update_traces(hovertemplate="%{x|%d/%m}: %{y} câu<extra></extra>", marker_line_width=0)
+        fig = px.bar(daily, x="date", y="attempts", title="Questions answered per day (30 days)",
+                     labels={"date": "", "attempts": "Questions"}, color_discrete_sequence=[BLUE])
+        fig.update_traces(hovertemplate="%{x|%b %d}: %{y} questions<extra></extra>", marker_line_width=0)
         st.plotly_chart(style_fig(fig), width="stretch")
     with right:
         md = analytics.mastery_distribution(conn, book_ids)
-        fig = px.bar(md, x="count", y="level", orientation="h", title="Mức độ ghi nhớ",
-                     color="level", color_discrete_map=MASTERY_COLORS, labels={"count": "Số câu", "level": ""},
+        fig = px.bar(md, x="count", y="level", orientation="h", title="Memory level",
+                     color="level", color_discrete_map=MASTERY_COLORS, labels={"count": "Questions", "level": ""},
                      text="count")
-        fig.update_traces(hovertemplate="%{y}: %{x} câu<extra></extra>", textposition="outside", cliponaxis=False)
+        fig.update_traces(hovertemplate="%{y}: %{x} questions<extra></extra>", textposition="outside", cliponaxis=False)
         fig.update_layout(showlegend=False)
         fig.update_yaxes(categoryorder="array", categoryarray=list(MASTERY_COLORS)[::-1])
         st.plotly_chart(style_fig(fig), width="stretch")

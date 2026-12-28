@@ -110,7 +110,7 @@ def make_chunks(filename: str, data: bytes, page_range: tuple[int, int] | None =
                 end = min(start + PAGES_PER_CHUNK, n)
                 part = pymupdf.open()
                 part.insert_pdf(src, from_page=start, to_page=end - 1)
-                chunks.append(Chunk(f"trang {start + 1}–{end}", start + 1, pdf_bytes=part.tobytes()))
+                chunks.append(Chunk(f"pages {start + 1}–{end}", start + 1, pdf_bytes=part.tobytes()))
                 part.close()
                 if end >= n:
                     break
@@ -127,7 +127,7 @@ def make_chunks(filename: str, data: bytes, page_range: tuple[int, int] | None =
             buf, size = buf[-40:], sum(len(x) for x in buf[-40:])
     if buf:
         chunks.append("".join(buf))
-    return [Chunk(f"đoạn {i + 1}/{len(chunks)}", 1, text=c) for i, c in enumerate(chunks)]
+    return [Chunk(f"part {i + 1}/{len(chunks)}", 1, text=c) for i, c in enumerate(chunks)]
 
 
 def _content_for(chunk: Chunk, chapter: str) -> list[dict]:
@@ -168,14 +168,14 @@ def extract_chunk(client, chunk: Chunk, chapter: str, model: str = DEFAULT_MODEL
     ) as stream:
         message = stream.get_final_message()
     if message.stop_reason == "refusal":
-        raise AIExtractionError(f"Claude từ chối xử lý {chunk.label}.")
+        raise AIExtractionError(f"Claude declined to process {chunk.label}.")
     if message.stop_reason == "max_tokens":
-        raise AIExtractionError(f"{chunk.label} quá dài, kết quả bị cắt. Hãy giảm số trang mỗi đoạn.")
+        raise AIExtractionError(f"{chunk.label} is too long and the result was cut off. Use fewer pages per chunk.")
     text = "".join(b.text for b in message.content if b.type == "text")
     try:
         return json.loads(text)
     except json.JSONDecodeError as e:
-        raise AIExtractionError(f"Không đọc được kết quả của {chunk.label}: {e}") from e
+        raise AIExtractionError(f"Could not read the result for {chunk.label}: {e}") from e
 
 
 def extract_with_ai(

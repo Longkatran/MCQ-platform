@@ -36,7 +36,7 @@ def read_pages(
         return [Page(1, _read_docx(data))]
     if ext in (".txt", ".md"):
         return [Page(1, _decode(data))]
-    raise ValueError(f"Chưa hỗ trợ định dạng {ext}. Hãy dùng: {', '.join(SUPPORTED_EXTENSIONS)}")
+    raise ValueError(f"{ext} files are not supported. Use: {', '.join(SUPPORTED_EXTENSIONS)}")
 
 
 def _decode(data: bytes) -> str:
@@ -130,7 +130,7 @@ def _ocr_pages(doc, scanned: list[Page], lang: str, on_progress) -> None:
             list(pool.map(work, items))
             done += len(batch)
             if on_progress:
-                on_progress(done, len(scanned), f"trang {batch[-1].number}")
+                on_progress(done, len(scanned), f"page {batch[-1].number}")
 
 
 def _page_text(page) -> str:
