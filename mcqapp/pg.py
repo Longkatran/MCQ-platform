@@ -146,7 +146,10 @@ class PgConnection:
     def _connect(self):
         import psycopg
 
-        self._conn = psycopg.connect(self.url, autocommit=True, row_factory=_row_factory, connect_timeout=15)
+        # prepare_threshold=None: không dùng prepared statement phía server, để chạy được cả qua
+        # connection pooler (PgBouncer) của Neon lẫn kết nối trực tiếp
+        self._conn = psycopg.connect(self.url, autocommit=True, row_factory=_row_factory, connect_timeout=15,
+                                     prepare_threshold=None)
 
     def execute(self, sql: str, params=()):
         import psycopg
