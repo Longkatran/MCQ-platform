@@ -1,0 +1,10 @@
+[client]
+# Ẩn nút "Deploy" và các mục dành cho lập trình viên trong menu của Streamlit
+toolbarMode = "minimal"
+
+[server]
+# Sách PDF scan có thể khá nặng
+maxUploadSize = 300
+
+[browser]
+gatherUsageStats = false

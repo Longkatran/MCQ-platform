@@ -24,7 +24,8 @@ def render():
         "rồi lưu vào ngân hàng câu hỏi để bạn luyện tập."
     )
 
-    up = st.file_uploader("File sách", type=[e.strip(".") for e in SUPPORTED_EXTENSIONS] + ["json"])
+    up = st.file_uploader("File sách", type=[e.strip(".") for e in SUPPORTED_EXTENSIONS] + ["json"],
+                          label_visibility="collapsed")
     if up is None:
         _format_help()
         return
@@ -158,7 +159,7 @@ def render():
 
 
 def _format_help():
-    with st.expander("Định dạng sách được nhận dạng tự động", expanded=True):
+    with st.expander("Định dạng sách nào đọc được?", expanded=False):
         st.markdown(
             """
 Chế độ **tự động** nhận ra hầu hết sách có cấu trúc rõ ràng, ví dụ:

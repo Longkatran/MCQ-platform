@@ -2,8 +2,10 @@
 import streamlit as st
 
 from mcqapp.ui import analytics_page, auth, bank, dashboard, import_page, practice
+from mcqapp.ui.common import inject_css
 
 st.set_page_config(page_title="Luyện trắc nghiệm", page_icon="📘", layout="wide")
+inject_css()
 
 if not auth.require_login():
     st.stop()

@@ -63,3 +63,41 @@ def has_claude_credentials() -> bool:
     from pathlib import Path
 
     return (Path.home() / ".config" / "anthropic").exists()
+
+
+APP_CSS = """
+<style>
+/* Ẩn các phần mặc định của Streamlit: nút Deploy, menu ⋮, chân trang */
+[data-testid="stAppDeployButton"], [data-testid="stMainMenu"], footer { display: none !important; }
+
+/* Khung kéo thả file sách: to, rõ ràng, tiếng Việt */
+[data-testid="stFileUploaderDropzone"] {
+  min-height: 190px; padding: 28px 20px; border: 2px dashed #9dc8f7; border-radius: 16px;
+  background: #f5f9ff; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 14px; text-align: center; transition: background .15s, border-color .15s;
+}
+[data-testid="stFileUploaderDropzone"]:hover { border-color: #257de0; background: #eaf3ff; }
+[data-testid="stFileUploaderDropzoneInstructions"] { order: -1; }
+/* Đã chọn file: thu gọn khung, chỉ còn dòng tên file */
+[data-testid="stFileUploaderDropzone"]:has([data-testid="stFileChips"]) {
+  min-height: 0; padding: 12px 18px; flex-direction: row; justify-content: flex-start; border-style: solid;
+}
+[data-testid="stFileUploaderDropzoneInstructions"] > div::before {
+  content: "📚"; display: block; font-size: 2.6rem; line-height: 1.2;
+}
+[data-testid="stFileUploaderDropzoneInstructions"] > div > span { font-size: 0; }
+[data-testid="stFileUploaderDropzoneInstructions"] > div > span::before {
+  content: "Kéo thả file sách vào đây"; display: block; font-size: 1.15rem; font-weight: 600; color: #1757ac;
+}
+[data-testid="stFileUploaderDropzoneInstructions"] > div > span::after {
+  content: "PDF (kể cả bản scan), Word, TXT hoặc JSON · tối đa 300 MB"; display: block;
+  font-size: .85rem; color: #666; margin-top: 4px;
+}
+[data-testid="stFileUploaderDropzone"] button p { font-size: 0; }
+[data-testid="stFileUploaderDropzone"] button p::after { content: "Chọn file từ máy"; font-size: .95rem; }
+</style>
+"""
+
+
+def inject_css() -> None:
+    st.html(APP_CSS)
