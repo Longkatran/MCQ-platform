@@ -128,14 +128,16 @@ def _question(conn, p):
     labels = [o["label"] for o in q["options"]]
     texts = {o["label"]: o["text"] for o in q["options"]}
     if not done:
-        if multi:
-            chosen = [lb for lb in labels if st.checkbox(f"**{lb}.** {texts[lb]}", key=f"{key}_{lb}")]
-        else:
-            pick = st.radio(
-                "Choose an answer", labels, index=None, key=key, format_func=lambda lb: f"{lb}. {texts[lb]}",
-                label_visibility="collapsed",
-            )
-            chosen = [pick] if pick else []
+        # container có key → CSS class "st-key-opts_..." để phóng to chữ các phương án (xem common.APP_CSS)
+        with st.container(key=f"opts_{key}"):
+            if multi:
+                chosen = [lb for lb in labels if st.checkbox(f"**{lb}.** {texts[lb]}", key=f"{key}_{lb}")]
+            else:
+                pick = st.radio(
+                    "Choose an answer", labels, index=None, key=key, format_func=lambda lb: f"{lb}. {texts[lb]}",
+                    label_visibility="collapsed",
+                )
+                chosen = [pick] if pick else []
         cols = st.columns([1, 1, 4])
         if cols[0].button("Submit", type="primary", disabled=not chosen):
             correct = sorted(chosen) == sorted(q["answer"])
@@ -180,6 +182,11 @@ def _next(p):
 
 
 def _show_answer(q: dict, chosen: list[str]):
+    with st.container(key=f"feedback_{q['id']}"):
+        _show_answer_body(q, chosen)
+
+
+def _show_answer_body(q: dict, chosen: list[str]):
     correct = sorted(chosen) == sorted(q["answer"])
     if correct:
         st.success("✅ Correct!")

@@ -95,6 +95,20 @@ APP_CSS = """
 }
 [data-testid="stFileUploaderDropzone"] button p { font-size: 0; }
 [data-testid="stFileUploaderDropzone"] button p::after { content: "Choose a file"; font-size: .95rem; }
+
+/* Câu hỏi khi luyện tập: phương án chữ to, mỗi phương án là một ô dễ bấm */
+[class*="st-key-opts_"] [role="radiogroup"] { gap: 10px; align-items: stretch; width: 100%; }
+[class*="st-key-opts_"] [role="radiogroup"] label,
+[class*="st-key-opts_"] [data-testid="stCheckbox"] label {
+  width: 100%; box-sizing: border-box; padding: 12px 16px; border: 1px solid #d6dbe3; border-radius: 10px; background: #fff;
+  transition: border-color .12s, background .12s; cursor: pointer;
+}
+[class*="st-key-opts_"] [role="radiogroup"] label:hover,
+[class*="st-key-opts_"] [data-testid="stCheckbox"] label:hover { border-color: #257de0; background: #f5f9ff; }
+[class*="st-key-opts_"] [role="radiogroup"] label:has(input:checked),
+[class*="st-key-opts_"] [data-testid="stCheckbox"] label:has(input:checked) { border-color: #257de0; background: #eaf3ff; }
+[class*="st-key-opts_"] label p,
+[class*="st-key-feedback_"] [data-testid="stMarkdownContainer"] p { font-size: 1.15rem; line-height: 1.6; }
 </style>
 """
 
