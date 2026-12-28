@@ -167,32 +167,35 @@ def add_book(conn, title: str, filename: str, method: str, questions: list[Parse
             (title, filename, method, now().isoformat()),
         )
         book_id = cur.lastrowid
-        added = 0
-        for q in questions:
-            cur = conn.execute(
-                """INSERT OR IGNORE INTO questions
-                   (book_id, chapter, topic, number, stem, options_json, answer_json, explanation, page, content_hash,
-                    created_at, needs_review, review_reason, evidence_png, answer_source)
-                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-                (
-                    book_id,
-                    q.chapter.strip() or "(No chapter)",
-                    q.topic.strip(),
-                    q.number,
-                    q.stem,
-                    json.dumps([{"label": o.label, "text": o.text} for o in q.options], ensure_ascii=False),
-                    json.dumps(q.answer),
-                    q.explanation,
-                    q.page,
-                    _hash(q),
-                    now().isoformat(),
-                    int(q.needs_review),
-                    q.review_reason,
-                    q.evidence_png,
-                    q.answer_source,
-                ),
+        rows = [
+            (
+                book_id,
+                q.chapter.strip() or "(No chapter)",
+                q.topic.strip(),
+                q.number,
+                q.stem,
+                json.dumps([{"label": o.label, "text": o.text} for o in q.options], ensure_ascii=False),
+                json.dumps(q.answer),
+                q.explanation,
+                q.page,
+                _hash(q),
+                now().isoformat(),
+                int(q.needs_review),
+                q.review_reason,
+                q.evidence_png,
+                q.answer_source,
             )
-            added += cur.rowcount
+        for q in questions
+        ]
+        # ghi cả lô một lần (với Postgres qua mạng: một lượt thay vì hàng trăm lượt)
+        conn.executemany(
+            """INSERT OR IGNORE INTO questions
+               (book_id, chapter, topic, number, stem, options_json, answer_json, explanation, page, content_hash,
+                created_at, needs_review, review_reason, evidence_png, answer_source)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            rows,
+        )
+        added = conn.execute("SELECT COUNT(*) FROM questions WHERE book_id=?", (book_id,)).fetchone()[0]
     return book_id, added
 
 
@@ -557,17 +560,16 @@ def restore_all(conn, data: bytes) -> dict[str, int]:
             conn.execute(f"DELETE FROM {t}")
         for t in BACKUP_TABLES:
             cols = set(_table_columns(conn, t))
-            n = 0
+            groups: dict[tuple, list] = {}  # các dòng cùng bộ cột → ghi một lô
             for row in payload["tables"].get(t, []):
                 row = {k: (base64.b64decode(v["__b64__"]) if isinstance(v, dict) and "__b64__" in v else v)
                        for k, v in row.items() if k in cols}
-                if not row:
-                    continue
-                keys = list(row)
-                conn.execute(f"INSERT INTO {t}({', '.join(keys)}) VALUES ({', '.join('?' * len(keys))})",
-                             [row[k] for k in keys])
-                n += 1
-            counts[t] = n
+                if row:
+                    keys = tuple(row)
+                    groups.setdefault(keys, []).append([row[k] for k in keys])
+            for keys, rows in groups.items():
+                conn.executemany(f"INSERT INTO {t}({', '.join(keys)}) VALUES ({', '.join('?' * len(keys))})", rows)
+            counts[t] = sum(len(r) for r in groups.values())
         if is_postgres(conn):
             conn.reset_sequences()
     return counts

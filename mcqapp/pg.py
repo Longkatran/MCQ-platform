@@ -169,6 +169,28 @@ class PgConnection:
                         raise
                     self._connect()
 
+    def executemany(self, sql: str, rows) -> None:
+        """Ghi nhiều dòng trong một lượt (psycopg gửi theo lô): nhanh hơn rất nhiều so với từng dòng qua mạng."""
+        import psycopg
+
+        pg_sql, returns_id = translate(sql)
+        if returns_id:
+            pg_sql = pg_sql[: -len(" RETURNING id")]
+        rows = [list(r) for r in rows]
+        if not rows:
+            return
+        with self._lock:
+            for attempt in (1, 2):
+                try:
+                    if self._conn.closed:
+                        self._connect()
+                    self._conn.cursor().executemany(pg_sql, rows)
+                    return
+                except psycopg.OperationalError:
+                    if attempt == 2 or self._depth:
+                        raise
+                    self._connect()
+
     def executescript(self, script: str) -> None:
         for stmt in script.split(";"):
             if stmt.strip():
