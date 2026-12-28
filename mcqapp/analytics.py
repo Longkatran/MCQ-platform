@@ -112,6 +112,10 @@ def group_stats(conn, by: str = "chapter", book_ids=None, now: datetime | None =
         row["status"], row["reason"] = _status(row, now)
         row["priority"] = _priority(row)
         rows.append(row)
+    if not rows:  # vd chưa chia chủ đề: trả về bảng rỗng có đủ cột
+        return pd.DataFrame(columns=keys + ["n_questions", "n_seen", "coverage", "n_attempts", "accuracy",
+                                            "recent_accuracy", "mastered", "n_due", "last_practiced", "avg_seconds",
+                                            "status", "reason", "priority"])
     df = pd.DataFrame(rows)
     return df.sort_values("priority", ascending=False).reset_index(drop=True)
 

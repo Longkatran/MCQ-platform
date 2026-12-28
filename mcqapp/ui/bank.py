@@ -5,6 +5,7 @@ import streamlit as st
 from .. import db, srs
 from .common import book_filter_sidebar, english_reason, get_conn
 from .insight_view import bulk_panel, notes_language, notes_panel
+from .topics_view import topics_panel
 
 PAGE_SIZE = 20
 METHOD_LABELS = {"rules": "automatic mode", "ai": "Claude AI", "json": "JSON file"}
@@ -16,7 +17,9 @@ def render():
     st.session_state["_notes_lang"] = notes_language()
     st.title("📚 Question bank")
 
-    tab_q, tab_notes, tab_books = st.tabs(["Questions", "🧠 Study notes", "Manage books"])
+    tab_q, tab_topics, tab_notes, tab_books = st.tabs(["Questions", "🗂 Topics", "🧠 Study notes", "Manage books"])
+    with tab_topics:
+        topics_panel(conn, book_ids)
     with tab_notes:
         bulk_panel(conn, book_ids)
     with tab_books:

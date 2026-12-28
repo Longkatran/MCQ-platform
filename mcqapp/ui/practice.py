@@ -61,6 +61,8 @@ def _setup(conn, book_ids):
             "Limit to chapters (empty = all)", all_ch,
             default=[c for c in preset.get("chapters", []) if c in all_ch], placeholder="All chapters",
         )
+        all_t = db.topics(conn, book_ids, chs or None)
+        tps = st.multiselect("Limit to topics (empty = all)", all_t, placeholder="All topics") if all_t else []
         n = st.slider("Number of questions", 5, 100, preset.get("n", 20), step=5)
         go = st.form_submit_button("Start", type="primary")
     with st.expander("How do the modes work?"):
@@ -74,10 +76,12 @@ def _setup(conn, book_ids):
         )
     if not go:
         return
-    weak = []
+    weak, weak_t = [], []
     if mode == "weak":
         weak = analytics.weak_groups(analytics.group_stats(conn, "chapter", book_ids))
-    ids = db.pick_questions(conn, mode, n, book_ids=book_ids, chapter_filter=chs or None, weak_chapters=weak)
+        weak_t = analytics.weak_groups(analytics.group_stats(conn, "topic", book_ids), "topic")
+    ids = db.pick_questions(conn, mode, n, book_ids=book_ids, chapter_filter=chs or None, weak_chapters=weak,
+                            topic_filter=tps or None, weak_topics=weak_t)
     if not ids:
         st.warning("No questions match this mode. Try another mode (e.g. *New questions*).")
         return

@@ -76,6 +76,21 @@ def render():
         )
         st.caption("Sorted by study priority: the top row is what to study first.")
 
+    tp = analytics.group_stats(conn, "topic", book_ids)
+    if not tp.empty and tp["n_attempts"].sum() > 0:
+        st.subheader("Topics to focus on")
+        top = tp[tp["n_attempts"] > 0].head(5)
+        st.dataframe(
+            top.assign(Status=top["status"].map(lambda s: f"{STATUS_ICON.get(s, '')} {s}"))[
+                ["topic", "Status", "reason", "recent_accuracy", "n_questions"]
+            ],
+            hide_index=True, width="stretch",
+            column_config={"topic": "Topic", "reason": "Why", "n_questions": "Questions",
+                           "recent_accuracy": st.column_config.ProgressColumn("Recent accuracy", format="percent",
+                                                                              min_value=0, max_value=1)},
+        )
+        st.caption("Topics are smaller than chapters. Practise one in **Practice → Limit to topics**.")
+
     left, right = st.columns([3, 2])
     with left:
         daily = analytics.daily_activity(conn, book_ids, days=30)

@@ -16,7 +16,7 @@ def pg():
     import psycopg
 
     with psycopg.connect(PG_URL, autocommit=True) as c:
-        c.execute("DROP TABLE IF EXISTS insights, review, attempts, sessions, questions, books CASCADE")
+        c.execute("DROP TABLE IF EXISTS settings, insights, review, attempts, sessions, questions, books CASCADE")
     conn = db.connect(PG_URL)
     yield conn
     conn.close()
@@ -80,7 +80,7 @@ def test_backup_sqlite_to_postgres_and_back(pg):
     assert db.is_backup(backup)
 
     counts = db.restore_all(pg, backup)
-    assert counts == {"books": 1, "questions": 11, "sessions": 1, "attempts": 1, "review": 1, "insights": 1}
+    assert counts == {"books": 1, "questions": 11, "sessions": 1, "attempts": 1, "review": 1, "insights": 1, "settings": 0}
     assert db.get_insight(pg, q["id"], "en") == {"memory_hook": "hook"}
     assert db.find_questions(pg, only_needs_review=True)[0]["evidence_png"] == b"\x89PNG fake"
     # id tự tăng tiếp tục sau dữ liệu đã khôi phục

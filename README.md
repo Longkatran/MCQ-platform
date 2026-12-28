@@ -16,6 +16,20 @@ Thả file sách (PDF, Word, TXT) đã có sẵn câu hỏi trắc nghiệm, đ�
 
 Giao diện app bằng **tiếng Anh**. Sách tiếng Việt và tiếng Anh đều đọc được.
 
+### Các kiểu học
+
+| Trang | Dùng để |
+|---|---|
+| ✍️ **Practice** | Luyện có đáp án ngay sau mỗi câu; 8 chế độ (Smart, ôn câu đến hạn, điểm yếu, câu sai...); lọc theo chương và **chủ đề** |
+| 📝 **Mock exam** | Thi thử như thi thật: số câu chia theo tỉ lệ domain in trong sách (vd CRISC 26/20/32/22%), đồng hồ đếm ngược, hết giờ tự nộp, chuyển câu tự do, đánh dấu xem lại, chấm điểm theo domain, lịch sử điểm |
+| 🃏 **Flashcards** | Nghĩ đáp án trong đầu → lật thẻ → tự chấm *Knew it / Didn't know*; kết quả vào lịch ôn |
+
+**🗂 Chủ đề nhỏ hơn domain:** *Question bank → Topics*: Claude đọc các câu trong mỗi chương, đề xuất 6–15 chủ đề cụ thể và
+xếp từng câu vào một chủ đề (khoảng $1–2 cho 600 câu). Sau đó luyện, lật thẻ và xem thống kê theo chủ đề; Dashboard hiện
+các chủ đề nên tập trung.
+
+**🌙 Giao diện tối:** công tắc *Dark mode* ở thanh bên, được lưu lại cho lần sau.
+
 ### 🧠 Phân tích dễ nhớ (Study notes)
 
 Sau khi trả lời, bấm **🧠 Explain it simply**. Claude viết ghi chú ngắn **dựa trên đúng đáp án và lời giải của sách**

@@ -96,3 +96,10 @@ def test_low_accuracy_with_few_attempts_is_not_labelled_good():
     df = analytics.group_stats(conn, "chapter", [book_id])
     row = df[df["chapter"] == "Chương 1"].iloc[0]
     assert row["status"] == "In progress" and "needs ≥5" in row["reason"]
+
+
+def test_topic_stats_without_topics_is_empty_not_an_error():
+    conn, book_id, _ = setup_db()
+    df = analytics.group_stats(conn, "topic", [book_id])
+    assert df.empty and "status" in df.columns and "n_attempts" in df.columns
+    assert analytics.weak_groups(df, "topic") == []

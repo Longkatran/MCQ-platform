@@ -13,11 +13,11 @@ def render():
     st.title("🔎 Analytics")
 
     by = st.radio("Analyse by", ["chapter", "topic"], horizontal=True,
-                  format_func={"chapter": "Chapter", "topic": "Topic (books imported with AI)"}.get)
+                  format_func={"chapter": "Chapter", "topic": "Topic"}.get)
     df = analytics.group_stats(conn, by, book_ids)
     if df.empty or df["n_attempts"].sum() == 0:
         st.info("No practice data yet. Answer a few questions first." if not df.empty else
-                "No topic data. Topics are only available for books imported with AI mode.")
+                "No topics yet. Create them in Question bank → 🗂 Topics.")
         if df.empty:
             return
 

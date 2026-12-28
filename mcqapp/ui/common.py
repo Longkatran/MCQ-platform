@@ -99,11 +99,11 @@ APP_CSS = """
 
 /* Khung kéo thả file sách: to, rõ ràng, tiếng Việt */
 [data-testid="stFileUploaderDropzone"] {
-  min-height: 190px; padding: 28px 20px; border: 2px dashed #9dc8f7; border-radius: 16px;
-  background: #f5f9ff; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  min-height: 190px; padding: 28px 20px; border: 2px dashed var(--mcq-zone-border); border-radius: 16px;
+  background: var(--mcq-zone-bg); display: flex; flex-direction: column; align-items: center; justify-content: center;
   gap: 14px; text-align: center; transition: background .15s, border-color .15s;
 }
-[data-testid="stFileUploaderDropzone"]:hover { border-color: #257de0; background: #eaf3ff; }
+[data-testid="stFileUploaderDropzone"]:hover { border-color: var(--mcq-accent); background: var(--mcq-hover-bg); }
 [data-testid="stFileUploaderDropzoneInstructions"] { order: -1; }
 /* Đã chọn file: thu gọn khung, chỉ còn dòng tên file */
 [data-testid="stFileUploaderDropzone"]:has([data-testid="stFileChips"]) {
@@ -114,11 +114,11 @@ APP_CSS = """
 }
 [data-testid="stFileUploaderDropzoneInstructions"] > div > span { font-size: 0; }
 [data-testid="stFileUploaderDropzoneInstructions"] > div > span::before {
-  content: "Drag and drop your book here"; display: block; font-size: 1.15rem; font-weight: 600; color: #1757ac;
+  content: "Drag and drop your book here"; display: block; font-size: 1.15rem; font-weight: 600; color: var(--mcq-title);
 }
 [data-testid="stFileUploaderDropzoneInstructions"] > div > span::after {
   content: "PDF (scanned too), Word, TXT or JSON · up to 300 MB"; display: block;
-  font-size: .85rem; color: #666; margin-top: 4px;
+  font-size: .85rem; color: var(--mcq-muted); margin-top: 4px;
 }
 .st-key-restore_zone [data-testid="stFileUploaderDropzoneInstructions"] > div::before { content: "💾"; }
 .st-key-restore_zone [data-testid="stFileUploaderDropzoneInstructions"] > div > span::before { content: "Drag and drop a backup file here"; }
@@ -130,21 +130,49 @@ APP_CSS = """
 [class*="st-key-opts_"] [role="radiogroup"] { gap: 10px; align-items: stretch; width: 100%; }
 [class*="st-key-opts_"] [role="radiogroup"] label,
 [class*="st-key-opts_"] [data-testid="stCheckbox"] label {
-  width: 100%; box-sizing: border-box; padding: 12px 16px; border: 1px solid #d6dbe3; border-radius: 10px; background: #fff;
+  width: 100%; box-sizing: border-box; padding: 12px 16px; border: 1px solid var(--mcq-card-border); border-radius: 10px; background: var(--mcq-card-bg);
   transition: border-color .12s, background .12s; cursor: pointer;
 }
 [class*="st-key-opts_"] [role="radiogroup"] label:hover,
-[class*="st-key-opts_"] [data-testid="stCheckbox"] label:hover { border-color: #257de0; background: #f5f9ff; }
+[class*="st-key-opts_"] [data-testid="stCheckbox"] label:hover { border-color: var(--mcq-accent); background: var(--mcq-zone-bg); }
 [class*="st-key-opts_"] [role="radiogroup"] label:has(input:checked),
-[class*="st-key-opts_"] [data-testid="stCheckbox"] label:has(input:checked) { border-color: #257de0; background: #eaf3ff; }
+[class*="st-key-opts_"] [data-testid="stCheckbox"] label:has(input:checked) { border-color: var(--mcq-accent); background: var(--mcq-hover-bg); }
 [class*="st-key-opts_"] label p,
 [class*="st-key-feedback_"] [data-testid="stMarkdownContainer"] p { font-size: 1.15rem; line-height: 1.6; }
 </style>
 """
 
 
-def inject_css() -> None:
-    st.html(APP_CSS)
+# Màu cho các phần tự tô (khung thả file, ô phương án) theo giao diện sáng / tối
+THEME_VARS = {
+    "light": {"zone-border": "#9dc8f7", "zone-bg": "#f5f9ff", "accent": "#257de0", "hover-bg": "#eaf3ff",
+              "title": "#1757ac", "muted": "#666666", "card-border": "#d6dbe3", "card-bg": "#ffffff"},
+    "dark": {"zone-border": "#2f5d92", "zone-bg": "#18202b", "accent": "#338ced", "hover-bg": "#1d3350",
+             "title": "#84b9f3", "muted": "#9c9c9c", "card-border": "#3a3f4b", "card-bg": "#1f2229"},
+}
+
+
+def inject_css(theme: str = "light") -> None:
+    variables = "".join(f"--mcq-{k}: {v};" for k, v in THEME_VARS.get(theme, THEME_VARS["light"]).items())
+    st.html(f"<style>:root {{ {variables} }}</style>" + APP_CSS)
+
+
+def current_theme(conn) -> str:
+    """Áp dụng giao diện sáng/tối đã lưu (lưu trong database để giữ qua các lần tải lại trang)."""
+    theme = db.get_setting(conn, "theme", "light")
+    if st._config.get_option("theme.base") != theme:
+        st._config.set_option("theme.base", theme)
+        st.rerun()
+    return theme
+
+
+def theme_toggle(conn, theme: str) -> None:
+    dark = st.sidebar.toggle("🌙 Dark mode", value=theme == "dark", key="dark_mode")
+    want = "dark" if dark else "light"
+    if want != theme:
+        db.set_setting(conn, "theme", want)
+        st._config.set_option("theme.base", want)
+        st.rerun()
 
 
 # Lý do "cần kiểm tra" của dữ liệu cũ được lưu bằng tiếng Việt: dịch khi hiển thị

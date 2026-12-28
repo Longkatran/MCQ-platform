@@ -68,6 +68,10 @@ CREATE TABLE IF NOT EXISTS insights (
     created_at TEXT NOT NULL,
     PRIMARY KEY (question_id, language)
 );
+CREATE TABLE IF NOT EXISTS settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS review (
     question_id INTEGER PRIMARY KEY REFERENCES questions(id) ON DELETE CASCADE,
     box INTEGER NOT NULL,
@@ -244,6 +248,7 @@ def find_questions(
     only_flagged: bool = False,
     only_missing_answer: bool = False,
     only_needs_review: bool = False,
+    topics: list[str] | None = None,
 ) -> list[dict]:
     where, params = [], []
     if book_ids:
@@ -252,6 +257,9 @@ def find_questions(
     if chapters:
         where.append(f"q.chapter IN ({','.join('?' * len(chapters))})")
         params += chapters
+    if topics:
+        where.append(f"q.topic IN ({','.join('?' * len(topics))})")
+        params += topics
     if search:
         where.append("(q.stem LIKE ? OR q.options_json LIKE ? OR q.explanation LIKE ?)")
         params += [f"%{search}%"] * 3
@@ -346,6 +354,47 @@ def chapters(conn, book_ids: list[int] | None = None) -> list[str]:
     return [r["chapter"] for r in conn.execute(sql, params).fetchall()]
 
 
+def get_setting(conn, key: str, default: str = "") -> str:
+    row = conn.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
+    return row["value"] if row else default
+
+
+def set_setting(conn, key: str, value: str) -> None:
+    with conn:
+        conn.execute(
+            "INSERT INTO settings(key, value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            (key, value),
+        )
+
+
+def topics(conn, book_ids: list[int] | None = None, chapters: list[str] | None = None) -> list[str]:
+    """Chủ đề con (nhỏ hơn chương) đang có, theo thứ tự xuất hiện trong sách."""
+    sql, params = "SELECT topic, MIN(id) AS first_id FROM questions WHERE topic <> ''", []
+    if book_ids:
+        sql += f" AND book_id IN ({','.join('?' * len(book_ids))})"
+        params += list(book_ids)
+    if chapters:
+        sql += f" AND chapter IN ({','.join('?' * len(chapters))})"
+        params += list(chapters)
+    sql += " GROUP BY topic ORDER BY first_id"
+    return [r["topic"] for r in conn.execute(sql, params).fetchall()]
+
+
+def set_topics(conn, mapping: dict[int, str]) -> None:
+    with conn:
+        for qid, topic in mapping.items():
+            conn.execute("UPDATE questions SET topic=? WHERE id=?", (topic, qid))
+
+
+def rename_topic(conn, old: str, new: str, book_ids: list[int] | None = None) -> None:
+    sql, params = "UPDATE questions SET topic=? WHERE topic=?", [new, old]
+    if book_ids:
+        sql += f" AND book_id IN ({','.join('?' * len(book_ids))})"
+        params += list(book_ids)
+    with conn:
+        conn.execute(sql, params)
+
+
 # ---------------- làm bài & ôn tập ----------------
 
 def start_session(conn, mode: str, n_questions: int) -> int:
@@ -394,9 +443,11 @@ PRACTICE_MODES = {
 
 def pick_questions(conn, mode: str, n: int, book_ids: list[int] | None = None,
                    chapter_filter: list[str] | None = None, weak_chapters: list[str] | None = None,
-                   seed: int | None = None) -> list[int]:
+                   seed: int | None = None, topic_filter: list[str] | None = None,
+                   weak_topics: list[str] | None = None) -> list[int]:
     rng = random.Random(seed)
-    pool = [q for q in find_questions(conn, book_ids=book_ids, chapters=chapter_filter) if q["practicable"]]
+    pool = [q for q in find_questions(conn, book_ids=book_ids, chapters=chapter_filter, topics=topic_filter)
+            if q["practicable"]]
     t = now().isoformat()
     due = [q for q in pool if q["due_at"] and q["due_at"] <= t]
     new = [q for q in pool if q["box"] is None]
@@ -417,10 +468,13 @@ def pick_questions(conn, mode: str, n: int, book_ids: list[int] | None = None,
         chosen = ids([q for q in pool if q["flagged"]][:n])
     elif mode == "weak":
         weak = set(weak_chapters or [])
+        weak_t = set(weak_topics or [])
         def score(q):
             s = 0.0
             if q["chapter"] in weak:
                 s += 2
+            if q["topic"] and q["topic"] in weak_t:
+                s += 2.5  # chủ đề con yếu: cụ thể hơn chương nên ưu tiên cao hơn
             if q["n_attempts"]:
                 s += 3 * q["n_wrong"] / q["n_attempts"]
             if q["box"] is not None and q["box"] < 2:
@@ -428,7 +482,7 @@ def pick_questions(conn, mode: str, n: int, book_ids: list[int] | None = None,
             if q["due_at"] and q["due_at"] <= t:
                 s += 1
             return s + rng.random() * 0.5
-        cands = [q for q in pool if q["chapter"] in weak or q["n_wrong"]] or pool
+        cands = [q for q in pool if q["chapter"] in weak or q["topic"] in weak_t or q["n_wrong"]] or pool
         chosen = ids(sorted(cands, key=score, reverse=True)[:n])
     elif mode == "smart":
         due.sort(key=lambda q: (q["box"], q["due_at"]))
@@ -456,7 +510,7 @@ def export_json(conn, book_ids: list[int] | None = None) -> str:
 # ---------------- sao lưu & khôi phục toàn bộ ----------------
 
 BACKUP_FORMAT = "mcq-practice-backup"
-BACKUP_TABLES = ("books", "questions", "sessions", "attempts", "review", "insights")  # thứ tự theo khóa ngoại
+BACKUP_TABLES = ("books", "questions", "sessions", "attempts", "review", "insights", "settings")  # thứ tự theo khóa ngoại
 
 
 def _table_columns(conn, table: str) -> list[str]:

@@ -65,6 +65,10 @@ CREATE TABLE IF NOT EXISTS insights (
     created_at TEXT NOT NULL,
     PRIMARY KEY (question_id, language)
 );
+CREATE TABLE IF NOT EXISTS settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS review (
     question_id BIGINT PRIMARY KEY REFERENCES questions(id) ON DELETE CASCADE,
     box INTEGER NOT NULL,
