@@ -179,9 +179,12 @@ Giải thích: ...                                 (hoặc "Lời giải:", "Exp
 1.A  2.C  3.B   hoặc      Câu 1: A. Vì ...
 ```
 
-Nếu sách là **PDF scan**, có **hình vẽ**, bố cục phức tạp, hoặc chế độ tự động báo nhiều câu thiếu đáp án,
-hãy chọn chế độ **AI Claude**. Sau khi đọc, bạn luôn được xem trước và có thể sửa từng câu trong
-mục **Ngân hàng câu hỏi**.
+**PDF scan** (mỗi trang là ảnh) cũng đọc được ở chế độ tự động: app nhận dạng chữ bằng OCR (khoảng 1–2 giây mỗi trang)
+và **đọc chữ cái đáp án hai lần** để kiểm tra. Câu nào đáp án chưa chắc chắn sẽ được đánh dấu 🔍 *Cần kiểm tra*,
+kèm ảnh gốc trong sách, và chưa được đưa vào luyện tập cho tới khi bạn xác nhận.
+
+Nếu sách có **hình vẽ**, bố cục phức tạp, hoặc chế độ tự động báo nhiều câu thiếu đáp án, hãy thử chế độ **AI Claude**.
+Sau khi đọc, bạn luôn được xem trước và có thể sửa từng câu trong mục **Ngân hàng câu hỏi**.
 
 File **JSON** xuất từ ứng dụng (hoặc cùng cấu trúc) cũng nhập lại được.
 """
