@@ -94,6 +94,9 @@ def has_claude_credentials() -> bool:
 
 APP_CSS = """
 <style>
+/* Không làm mờ cả trang khi app đang xử lý (Streamlit mặc định làm mờ phần chưa vẽ lại) */
+[data-stale="true"], [data-stale="true"] * { opacity: 1 !important; transition: none !important; }
+
 /* Ẩn các phần mặc định của Streamlit: nút Deploy, menu ⋮, chân trang */
 [data-testid="stAppDeployButton"], [data-testid="stMainMenu"], footer { display: none !important; }
 

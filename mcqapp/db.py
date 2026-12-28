@@ -159,8 +159,12 @@ def _hash(q: ParsedQuestion) -> str:
     return hashlib.sha1(key.encode()).hexdigest()
 
 
-def add_book(conn, title: str, filename: str, method: str, questions: list[ParsedQuestion]) -> tuple[int, int]:
-    """Lưu sách và câu hỏi. Trả về (book_id, số câu đã thêm)."""
+SAVE_BATCH = 50  # số câu ghi mỗi lô (để báo tiến độ)
+
+
+def add_book(conn, title: str, filename: str, method: str, questions: list[ParsedQuestion],
+             on_progress=None) -> tuple[int, int]:
+    """Lưu sách và câu hỏi. Trả về (book_id, số câu đã thêm). on_progress(đã ghi, tổng) báo tiến độ."""
     with conn:
         cur = conn.execute(
             "INSERT INTO books(title, filename, method, imported_at) VALUES (?,?,?,?)",
@@ -187,14 +191,17 @@ def add_book(conn, title: str, filename: str, method: str, questions: list[Parse
             )
         for q in questions
         ]
-        # ghi cả lô một lần (với Postgres qua mạng: một lượt thay vì hàng trăm lượt)
-        conn.executemany(
-            """INSERT OR IGNORE INTO questions
-               (book_id, chapter, topic, number, stem, options_json, answer_json, explanation, page, content_hash,
-                created_at, needs_review, review_reason, evidence_png, answer_source)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-            rows,
-        )
+        # ghi theo lô (với Postgres qua mạng: vài lượt thay vì hàng trăm lượt), báo tiến độ sau mỗi lô
+        for i in range(0, len(rows), SAVE_BATCH):
+            conn.executemany(
+                """INSERT OR IGNORE INTO questions
+                   (book_id, chapter, topic, number, stem, options_json, answer_json, explanation, page, content_hash,
+                    created_at, needs_review, review_reason, evidence_png, answer_source)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                rows[i : i + SAVE_BATCH],
+            )
+            if on_progress:
+                on_progress(min(i + SAVE_BATCH, len(rows)), len(rows))
         added = conn.execute("SELECT COUNT(*) FROM questions WHERE book_id=?", (book_id,)).fetchone()[0]
     return book_id, added
 

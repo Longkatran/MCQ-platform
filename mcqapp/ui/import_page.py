@@ -153,11 +153,28 @@ def render():
     if n_ok < len(qs):
         st.caption(f"{len(qs) - n_ok} questions without an answer are saved too, but they are left out of "
                    "practice until you add the answer.")
-    if st.button("💾 Save book", type="primary", disabled=not title.strip()):
-        book_id, added = db.add_book(conn, title.strip(), up.name, meta[1], qs)
-        st.session_state.pop("import_result", None)
-        st.success(f"Saved {added} questions to “{title}”. Go to **Practice** to start.")
-        st.balloons()
+    saving = st.session_state.get("saving_book")
+    if not saving:
+        if st.button("💾 Save book", type="primary", disabled=not title.strip()):
+            # chạy lại ngay để vẽ nút ở trạng thái khóa trước khi bắt đầu lưu (tránh bấm 2 lần)
+            st.session_state["saving_book"] = title.strip()
+            st.rerun()
+        return
+    st.button("⏳ Saving...", type="primary", disabled=True)
+    bar = st.progress(0.0, f"Saving 0/{len(qs)} questions...")
+    try:
+        book_id, added = db.add_book(conn, saving, up.name, meta[1], qs,
+                                     on_progress=lambda i, n: bar.progress(i / n, f"Saving {i}/{n} questions..."))
+    except Exception as e:
+        bar.empty()
+        st.error(f"Could not save: {e}")
+        return
+    finally:
+        st.session_state.pop("saving_book", None)
+    bar.empty()
+    st.session_state.pop("import_result", None)
+    st.success(f"Saved {added} questions to “{saving}”. Go to **Practice** to start.")
+    st.balloons()
 
 
 def _format_help():
