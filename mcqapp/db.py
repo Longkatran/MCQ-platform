@@ -455,6 +455,8 @@ def record_attempt(conn, qid: int, chosen: list[str], is_correct: bool, seconds:
 
 PRACTICE_MODES = {
     "smart": "Smart (due for review → often wrong → new)",
+    "sequential": "In book order (start to end)",
+    "shuffle_all": "Whole book, shuffled (every question once)",
     "due": "Review due questions",
     "weak": "Focus on weak areas",
     "new": "New questions",
@@ -468,7 +470,12 @@ PRACTICE_MODES = {
 def pick_questions(conn, mode: str, n: int, book_ids: list[int] | None = None,
                    chapter_filter: list[str] | None = None, weak_chapters: list[str] | None = None,
                    seed: int | None = None, topic_filter: list[str] | None = None,
-                   weak_topics: list[str] | None = None) -> list[int]:
+                   weak_topics: list[str] | None = None, start: str | int = "resume") -> list[int]:
+    """Chọn câu cho một lượt luyện. n=None: không giới hạn (dùng cho "In book order", đi hết sách).
+
+    start (chỉ cho mode "sequential"): "resume" = từ câu chưa làm đầu tiên theo thứ tự sách,
+    "beginning" = từ câu đầu tiên, hoặc id của một câu cụ thể.
+    """
     rng = random.Random(seed)
     pool = [q for q in find_questions(conn, book_ids=book_ids, chapters=chapter_filter, topics=topic_filter)
             if q["practicable"]]
@@ -480,6 +487,24 @@ def pick_questions(conn, mode: str, n: int, book_ids: list[int] | None = None,
     def ids(qs):
         return [q["id"] for q in qs]
 
+    if mode == "sequential":
+        # find_questions đã trả về đúng thứ tự trong sách (theo sách, rồi theo thứ tự câu)
+        pos = sequential_start(pool, start)
+        chosen = ids(pool[pos:] if n is None else pool[pos:pos + n])
+        return chosen
+    if mode == "shuffle_all":
+        # mỗi câu một lần, thứ tự ngẫu nhiên; "resume": câu chưa làm trước, câu đã làm xếp sau
+        if start == "beginning":
+            chosen = ids(pool)
+            rng.shuffle(chosen)
+        else:
+            fresh, seen = ids(new), [q["id"] for q in pool if q["box"] is not None]
+            rng.shuffle(fresh)
+            rng.shuffle(seen)
+            chosen = fresh + seen
+        return chosen if n is None else chosen[:n]
+    if n is None:
+        n = len(pool)
     if mode == "due":
         due.sort(key=lambda q: (q["box"], q["due_at"]))
         chosen = ids(due[:n])
@@ -520,6 +545,16 @@ def pick_questions(conn, mode: str, n: int, book_ids: list[int] | None = None,
     else:  # random, exam
         chosen = ids(rng.sample(pool, min(n, len(pool))))
     return chosen
+
+
+def sequential_start(pool: list[dict], start: str | int = "resume") -> int:
+    """Vị trí bắt đầu khi luyện theo thứ tự sách."""
+    if start == "beginning":
+        return 0
+    if isinstance(start, int):
+        return next((i for i, q in enumerate(pool) if q["id"] == start), 0)
+    # "resume": câu chưa làm đầu tiên; đã làm hết thì quay lại đầu
+    return next((i for i, q in enumerate(pool) if q["box"] is None), 0)
 
 
 def export_json(conn, book_ids: list[int] | None = None) -> str:

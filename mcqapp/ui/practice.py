@@ -52,22 +52,64 @@ def _setup(conn, book_ids):
 
     preset = st.session_state.pop("practice_preset", None) or {}
     modes = list(db.PRACTICE_MODES)
+    if preset.get("mode") in modes:  # nút trên Dashboard chọn sẵn chế độ
+        st.session_state["_last_mode"] = preset["mode"]
+    # Chọn chế độ và chương nằm ngoài form để các tùy chọn bên dưới đổi theo ngay.
+    # Nhớ chế độ vừa dùng (kể cả sau khi làm xong một lượt) qua khóa riêng _last_mode.
+    last = st.session_state.get("_last_mode", "smart")
+    mode = st.selectbox(
+        "Mode", modes, index=modes.index(last if last in modes else "smart"), format_func=db.PRACTICE_MODES.get,
+    )
+    st.session_state["_last_mode"] = mode
+    all_ch = db.chapters(conn, book_ids)
+    chs = st.multiselect(
+        "Limit to chapters (empty = all)", all_ch,
+        default=[c for c in preset.get("chapters", []) if c in all_ch], placeholder="All chapters", key="practice_chs",
+    )
+    all_t = db.topics(conn, book_ids, chs or None)
+    tps = st.multiselect("Limit to topics (empty = all)", all_t, placeholder="All topics",
+                         key="practice_tps") if all_t else []
+    start: str | int = "resume"
+    if mode in ("sequential", "shuffle_all"):  # hai chế độ đi hết sách: hiện tiến độ cả sách
+        seq = [q for q in db.find_questions(conn, book_ids=book_ids, chapters=chs or None, topics=tps or None)
+               if q["practicable"]]
+        if not seq:
+            st.warning("No questions in this selection.")
+            return
+        done = sum(1 for q in seq if q["box"] is not None)
+        resume_at = db.sequential_start(seq, "resume")
+        st.progress(done / len(seq), f"Book progress: {done}/{len(seq)} questions answered")
+    if mode == "shuffle_all":
+        start = st.radio(
+            "Order", ["resume", "beginning"], horizontal=True,
+            format_func={"resume": f"Questions I haven't answered first ({len(seq) - done} left)",
+                         "beginning": "Shuffle everything again"}.get,
+        )
+    if mode == "sequential":
+        choice = st.radio(
+            "Start", ["resume", "beginning", "pick"], horizontal=True,
+            format_func={"resume": f"Where I left off (question {resume_at + 1} of {len(seq)})",
+                         "beginning": "From the beginning", "pick": "From a specific question"}.get,
+        )
+        if choice == "pick":
+            labels = {q["id"]: f"{i + 1}. {q['chapter'][:28]} · Q{q['number'] or '?'} — {q['stem'][:70]}"
+                      for i, q in enumerate(seq)}
+            start = st.selectbox("Question", list(labels), index=resume_at, format_func=labels.get)
+        else:
+            start = choice
+    n_all = mode in ("sequential", "shuffle_all") and st.checkbox("All the way to the end", value=False)
     with st.form("setup"):
-        mode = st.selectbox(
-            "Mode", modes, index=modes.index(preset.get("mode", "smart")), format_func=db.PRACTICE_MODES.get
-        )
-        all_ch = db.chapters(conn, book_ids)
-        chs = st.multiselect(
-            "Limit to chapters (empty = all)", all_ch,
-            default=[c for c in preset.get("chapters", []) if c in all_ch], placeholder="All chapters",
-        )
-        all_t = db.topics(conn, book_ids, chs or None)
-        tps = st.multiselect("Limit to topics (empty = all)", all_t, placeholder="All topics") if all_t else []
-        n = st.slider("Number of questions", 5, 100, preset.get("n", 20), step=5)
+        if mode in ("sequential", "shuffle_all"):
+            n = st.slider("Questions in this session", 5, 100, 20, step=5, disabled=n_all)
+            n = None if n_all else n
+        else:
+            n = st.slider("Number of questions", 5, 100, preset.get("n", 20), step=5)
         go = st.form_submit_button("Start", type="primary")
     with st.expander("How do the modes work?"):
         st.markdown(
             """
+- **In book order**: goes through the questions exactly as printed in the book, chapter by chapter. It remembers where you stopped, so next time you continue from the first question you haven't answered.
+- **Whole book, shuffled**: every question once, in random order. Questions you haven't answered come first, so over a few sessions you cover the whole book without repeats.
 - **Smart**: questions due for review first, then ones you often get wrong and haven't mastered, then new ones. Best for daily practice.
 - **Review due questions**: follows the spaced-repetition schedule. A correct answer is scheduled again after 1 → 3 → 7 → 16 → 35 days; a wrong answer comes back right away.
 - **Focus on weak areas**: questions from chapters with low recent accuracy and questions you often get wrong.
@@ -81,7 +123,7 @@ def _setup(conn, book_ids):
         weak = analytics.weak_groups(analytics.group_stats(conn, "chapter", book_ids))
         weak_t = analytics.weak_groups(analytics.group_stats(conn, "topic", book_ids), "topic")
     ids = db.pick_questions(conn, mode, n, book_ids=book_ids, chapter_filter=chs or None, weak_chapters=weak,
-                            topic_filter=tps or None, weak_topics=weak_t)
+                            topic_filter=tps or None, weak_topics=weak_t, start=start)
     if not ids:
         st.warning("No questions match this mode. Try another mode (e.g. *New questions*).")
         return

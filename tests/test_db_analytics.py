@@ -103,3 +103,32 @@ def test_topic_stats_without_topics_is_empty_not_an_error():
     df = analytics.group_stats(conn, "topic", [book_id])
     assert df.empty and "status" in df.columns and "n_attempts" in df.columns
     assert analytics.weak_groups(df, "topic") == []
+
+
+def test_sequential_mode_follows_book_order_and_resumes():
+    conn, book_id, _ = setup_db()
+    pool = [q for q in db.find_questions(conn, book_ids=[book_id]) if q["practicable"]]
+    order = [q["id"] for q in pool]
+    assert db.pick_questions(conn, "sequential", 5, book_ids=[book_id]) == order[:5]
+    for qid in order[:7]:  # đã làm 7 câu đầu
+        db.record_attempt(conn, qid, ["A"], True, 3, None)
+    assert db.pick_questions(conn, "sequential", 3, book_ids=[book_id]) == order[7:10]  # làm tiếp
+    assert db.pick_questions(conn, "sequential", 3, book_ids=[book_id], start="beginning") == order[:3]
+    assert db.pick_questions(conn, "sequential", 2, book_ids=[book_id], start=order[15]) == order[15:17]
+    assert db.pick_questions(conn, "sequential", None, book_ids=[book_id]) == order[7:]  # đi hết sách
+    ch2 = db.pick_questions(conn, "sequential", None, book_ids=[book_id], chapter_filter=["Chương 2"])
+    assert ch2 == [q["id"] for q in pool if q["chapter"] == "Chương 2"]
+
+
+def test_shuffle_all_covers_every_question_once_unanswered_first():
+    conn, book_id, _ = setup_db()
+    pool = [q["id"] for q in db.find_questions(conn, book_ids=[book_id]) if q["practicable"]]
+    full = db.pick_questions(conn, "shuffle_all", None, book_ids=[book_id], seed=1)
+    assert sorted(full) == sorted(pool) and full != pool  # đủ mọi câu, không trùng, đã xáo
+    for qid in pool[:5]:
+        db.record_attempt(conn, qid, ["A"], True, 3, None)
+    nxt = db.pick_questions(conn, "shuffle_all", None, book_ids=[book_id], seed=2)
+    assert set(nxt[-5:]) == set(pool[:5])  # câu đã làm xếp cuối
+    assert len(db.pick_questions(conn, "shuffle_all", 4, book_ids=[book_id])) == 4
+    again = db.pick_questions(conn, "shuffle_all", None, book_ids=[book_id], start="beginning", seed=3)
+    assert sorted(again) == sorted(pool)
