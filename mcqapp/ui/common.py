@@ -20,9 +20,36 @@ STATUS_ICON = {
 }
 
 
-@st.cache_resource
+def database_url() -> str | None:
+    """URL Postgres (vd Neon) từ biến môi trường hoặc Streamlit Secrets: DATABASE_URL."""
+    url = os.environ.get("DATABASE_URL")
+    if not url:
+        try:
+            url = st.secrets.get("DATABASE_URL")
+        except Exception:  # không có file secrets
+            url = None
+    return str(url) if url else None
+
+
 def get_conn():
-    return db.connect(os.environ.get("MCQ_DB", db.DEFAULT_DB))
+    return _connect(database_url() or os.environ.get("MCQ_DB", str(db.DEFAULT_DB)))
+
+
+@st.cache_resource(show_spinner="Connecting to the database...")
+def _connect(target: str):
+    return db.connect(target)
+
+
+def storage_badge() -> None:
+    """Cho người dùng biết dữ liệu được lưu lâu dài hay sẽ mất khi app khởi động lại."""
+    if database_url():
+        st.sidebar.caption("💾 Progress is saved permanently (Postgres).")
+    else:
+        st.sidebar.warning(
+            "Temporary storage: books and progress are lost when the app restarts or redeploys. "
+            "Set `DATABASE_URL` in Secrets, or use **Backup & restore** in Question bank → Manage books.",
+            icon="⚠️",
+        )
 
 
 def book_filter_sidebar(conn) -> list[int] | None:
@@ -93,6 +120,9 @@ APP_CSS = """
   content: "PDF (scanned too), Word, TXT or JSON · up to 300 MB"; display: block;
   font-size: .85rem; color: #666; margin-top: 4px;
 }
+.st-key-restore_zone [data-testid="stFileUploaderDropzoneInstructions"] > div::before { content: "💾"; }
+.st-key-restore_zone [data-testid="stFileUploaderDropzoneInstructions"] > div > span::before { content: "Drag and drop a backup file here"; }
+.st-key-restore_zone [data-testid="stFileUploaderDropzoneInstructions"] > div > span::after { content: "mcq-backup-….json downloaded from this page"; }
 [data-testid="stFileUploaderDropzone"] button p { font-size: 0; }
 [data-testid="stFileUploaderDropzone"] button p::after { content: "Choose a file"; font-size: .95rem; }
 

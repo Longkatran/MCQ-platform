@@ -45,6 +45,8 @@ def parse_with_ai(filename: str, data: bytes, model: str, on_progress=None, page
 def parse_json(data: bytes) -> ParseResult:
     """Nhập lại file JSON đã xuất từ ứng dụng (hoặc cùng cấu trúc)."""
     raw = json.loads(data.decode("utf-8-sig"))
+    if isinstance(raw, dict) and raw.get("format") == "mcq-practice-backup":
+        raise ValueError("This is a full app backup. Restore it in Question bank → Manage books → Backup & restore.")
     items = raw["questions"] if isinstance(raw, dict) else raw
     qs = []
     for it in items:

@@ -2,13 +2,14 @@
 import streamlit as st
 
 from mcqapp.ui import analytics_page, auth, bank, dashboard, import_page, practice
-from mcqapp.ui.common import inject_css
+from mcqapp.ui.common import inject_css, storage_badge
 
 st.set_page_config(page_title="MCQ Practice", page_icon="📘", layout="wide")
 inject_css()
 
 if not auth.require_login():
     st.stop()
+storage_badge()
 
 pages = {
     "dashboard": st.Page(dashboard.render, title="Dashboard", icon="📊", default=True),

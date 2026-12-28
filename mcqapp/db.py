@@ -1,4 +1,7 @@
-"""Lưu trữ SQLite: sách, câu hỏi, lượt làm bài, trạng thái ôn tập."""
+"""Lưu trữ: sách, câu hỏi, lượt làm bài, trạng thái ôn tập.
+
+SQLite (file trên máy) hoặc Postgres (vd Neon, giữ dữ liệu qua các lần deploy) khi có DATABASE_URL.
+"""
 from __future__ import annotations
 
 import hashlib
@@ -79,7 +82,23 @@ def now() -> datetime:
     return datetime.now().replace(microsecond=0)
 
 
-def connect(path: str | Path = DEFAULT_DB) -> sqlite3.Connection:
+def is_postgres_url(target) -> bool:
+    return str(target).startswith(("postgres://", "postgresql://"))
+
+
+def is_postgres(conn) -> bool:
+    return getattr(conn, "is_postgres", False)
+
+
+def connect(path: str | Path = DEFAULT_DB):
+    """Mở database: đường dẫn file SQLite, ":memory:", hoặc URL Postgres (postgresql://...)."""
+    if is_postgres_url(path):
+        from .pg import PG_SCHEMA, PgConnection
+
+        conn = PgConnection(str(path))
+        conn.executescript(PG_SCHEMA)
+        _migrate(conn)
+        return conn
     path = Path(path)
     if str(path) != ":memory:":
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -101,11 +120,32 @@ _NEW_COLUMNS = {
 
 
 def _migrate(conn) -> None:
-    have = {r["name"] for r in conn.execute("PRAGMA table_info(questions)")}
+    if is_postgres(conn):
+        have = conn.column_names("questions")
+    else:
+        have = {r["name"] for r in conn.execute("PRAGMA table_info(questions)")}
     with conn:
         for name, decl in _NEW_COLUMNS.items():
             if name not in have:
+                if is_postgres(conn):
+                    decl = decl.replace("BLOB", "BYTEA")
                 conn.execute(f"ALTER TABLE questions ADD COLUMN {name} {decl}")
+
+
+def query_df(conn, sql: str, params=()):
+    """Chạy truy vấn, trả về pandas DataFrame (dùng được cho cả SQLite và Postgres)."""
+    from decimal import Decimal
+
+    import pandas as pd
+
+    cur = conn.execute(sql, params)
+    cols = [d[0] for d in cur.description] if cur.description else []
+    df = pd.DataFrame([tuple(r) if not isinstance(r, dict) else tuple(r.values()) for r in cur.fetchall()],
+                      columns=cols)
+    for c in df.columns:  # Postgres trả AVG/SUM dạng Decimal
+        if df[c].map(lambda v: isinstance(v, Decimal)).any():
+            df[c] = df[c].astype(float)
+    return df
 
 
 # ---------------- sách & câu hỏi ----------------
@@ -297,12 +337,12 @@ def delete_question(conn, qid: int) -> None:
 
 
 def chapters(conn, book_ids: list[int] | None = None) -> list[str]:
-    sql = "SELECT chapter, MIN(id) AS first FROM questions"
+    sql = "SELECT chapter, MIN(id) AS first_id FROM questions"
     params: list = []
     if book_ids:
         sql += f" WHERE book_id IN ({','.join('?' * len(book_ids))})"
         params = list(book_ids)
-    sql += " GROUP BY chapter ORDER BY first"
+    sql += " GROUP BY chapter ORDER BY first_id"
     return [r["chapter"] for r in conn.execute(sql, params).fetchall()]
 
 
@@ -411,3 +451,69 @@ def export_json(conn, book_ids: list[int] | None = None) -> str:
         for q in qs
     ]
     return json.dumps({"questions": out}, ensure_ascii=False, indent=2)
+
+
+# ---------------- sao lưu & khôi phục toàn bộ ----------------
+
+BACKUP_FORMAT = "mcq-practice-backup"
+BACKUP_TABLES = ("books", "questions", "sessions", "attempts", "review", "insights")  # thứ tự theo khóa ngoại
+
+
+def _table_columns(conn, table: str) -> list[str]:
+    if is_postgres(conn):
+        return sorted(conn.column_names(table))
+    return [r["name"] for r in conn.execute(f"PRAGMA table_info({table})")]
+
+
+def dump_all(conn) -> str:
+    """Toàn bộ dữ liệu (sách, câu hỏi, lịch sử làm bài, lịch ôn, ghi chú) dạng JSON."""
+    import base64
+
+    tables = {}
+    for t in BACKUP_TABLES:
+        rows = []
+        for r in conn.execute(f"SELECT * FROM {t}").fetchall():
+            d = dict(r)
+            for k, v in d.items():
+                if isinstance(v, (bytes, bytearray, memoryview)):
+                    d[k] = {"__b64__": base64.b64encode(bytes(v)).decode()}
+            rows.append(d)
+        tables[t] = rows
+    return json.dumps({"format": BACKUP_FORMAT, "version": 1, "created_at": now().isoformat(), "tables": tables},
+                      ensure_ascii=False)
+
+
+def is_backup(data: bytes) -> bool:
+    try:
+        return json.loads(data.decode("utf-8-sig")).get("format") == BACKUP_FORMAT
+    except Exception:
+        return False
+
+
+def restore_all(conn, data: bytes) -> dict[str, int]:
+    """Thay TOÀN BỘ dữ liệu hiện có bằng bản sao lưu. Trả về số dòng đã khôi phục mỗi bảng."""
+    import base64
+
+    payload = json.loads(data.decode("utf-8-sig"))
+    if payload.get("format") != BACKUP_FORMAT:
+        raise ValueError("This file is not an MCQ Practice backup.")
+    counts = {}
+    with conn:
+        for t in reversed(BACKUP_TABLES):
+            conn.execute(f"DELETE FROM {t}")
+        for t in BACKUP_TABLES:
+            cols = set(_table_columns(conn, t))
+            n = 0
+            for row in payload["tables"].get(t, []):
+                row = {k: (base64.b64decode(v["__b64__"]) if isinstance(v, dict) and "__b64__" in v else v)
+                       for k, v in row.items() if k in cols}
+                if not row:
+                    continue
+                keys = list(row)
+                conn.execute(f"INSERT INTO {t}({', '.join(keys)}) VALUES ({', '.join('?' * len(keys))})",
+                             [row[k] for k in keys])
+                n += 1
+            counts[t] = n
+        if is_postgres(conn):
+            conn.reset_sequences()
+    return counts

@@ -21,6 +21,8 @@ def render():
         bulk_panel(conn, book_ids)
     with tab_books:
         _books(conn)
+        st.divider()
+        _backup(conn)
     with tab_q:
         _questions(conn, book_ids)
 
@@ -131,8 +133,44 @@ def _books(conn):
                 st.session_state[confirm_key] = True
                 st.rerun()
     st.download_button(
-        "⬇️ Export the whole question bank (JSON)",
+        "⬇️ Export questions only (JSON)",
         db.export_json(conn),
-        file_name="ngan_hang_cau_hoi.json",
+        file_name="question_bank.json",
         mime="application/json",
+        help="Questions, answers and explanations. Can be imported again in Import a book.",
     )
+
+
+def _backup(conn):
+    st.subheader("💾 Backup & restore")
+    st.caption(
+        "A full backup contains everything: books, questions, your practice history, review schedule, flags and "
+        "study notes. Download one before redeploying the app if it uses temporary storage, then restore it afterwards."
+    )
+    st.download_button(
+        "⬇️ Download full backup",
+        lambda: db.dump_all(conn),
+        file_name=f"mcq-backup-{db.now():%Y%m%d-%H%M}.json",
+        mime="application/json",
+        type="primary",
+    )
+    with st.container(key="restore_zone"):  # CSS riêng: chữ trong khung thả file nói về bản sao lưu
+        up = st.file_uploader("Restore from a backup file", type=["json"], key="restore_upload")
+    if up is None:
+        return
+    data = up.getvalue()
+    if not db.is_backup(data):
+        st.error("This file is not a full backup. Question files (JSON) are imported in **Import a book**.")
+        return
+    sure = st.checkbox("I understand this replaces ALL current books, questions and progress", key="restore_ok")
+    if st.button("♻️ Restore backup", type="primary", disabled=not sure):
+        try:
+            counts = db.restore_all(conn, data)
+        except Exception as e:
+            st.error(f"Could not restore: {e}")
+            return
+        st.success(
+            f"Restored {counts.get('books', 0)} books, {counts.get('questions', 0)} questions and "
+            f"{counts.get('attempts', 0)} answers from your practice history."
+        )
+        st.session_state.pop("practice", None)

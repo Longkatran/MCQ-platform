@@ -5,7 +5,7 @@ from datetime import date, datetime, timedelta
 
 import pandas as pd
 
-from . import srs
+from . import db, srs
 
 WEAK_ACCURACY = 0.6  # độ chính xác gần đây dưới mức này → cần cải thiện
 GOOD_ACCURACY = 0.8
@@ -24,13 +24,13 @@ def _book_filter(book_ids, alias="q"):
 
 def attempts_frame(conn, book_ids=None) -> pd.DataFrame:
     flt, params = _book_filter(book_ids)
-    df = pd.read_sql_query(
+    df = db.query_df(
+        conn,
         f"""SELECT a.question_id, a.is_correct, a.seconds, a.answered_at, a.session_id,
                    q.chapter, q.topic, q.book_id, b.title AS book_title
             FROM attempts a JOIN questions q ON q.id = a.question_id JOIN books b ON b.id = q.book_id
             WHERE 1=1 {flt} ORDER BY a.answered_at""",
-        conn,
-        params=params,
+        params,
     )
     df["answered_at"] = pd.to_datetime(df["answered_at"])
     return df
@@ -38,12 +38,12 @@ def attempts_frame(conn, book_ids=None) -> pd.DataFrame:
 
 def questions_frame(conn, book_ids=None) -> pd.DataFrame:
     flt, params = _book_filter(book_ids)
-    return pd.read_sql_query(
+    return db.query_df(
+        conn,
         f"""SELECT q.id, q.book_id, b.title AS book_title, q.chapter, q.topic, q.answer_json, r.box, r.due_at, r.last_seen
             FROM questions q JOIN books b ON b.id = q.book_id LEFT JOIN review r ON r.question_id = q.id
             WHERE 1=1 {flt} ORDER BY q.id""",
-        conn,
-        params=params,
+        params,
     )
 
 
@@ -178,15 +178,15 @@ def mastery_distribution(conn, book_ids=None) -> pd.DataFrame:
 
 def hardest_questions(conn, book_ids=None, limit: int = 15) -> pd.DataFrame:
     flt, params = _book_filter(book_ids)
-    return pd.read_sql_query(
+    return db.query_df(
+        conn,
         f"""SELECT q.id, q.chapter, q.number, q.stem, COUNT(*) AS attempts,
                    SUM(1 - a.is_correct) AS wrong, AVG(a.is_correct) AS accuracy
             FROM attempts a JOIN questions q ON q.id = a.question_id
             WHERE 1=1 {flt}
-            GROUP BY q.id HAVING wrong > 0
+            GROUP BY q.id, q.chapter, q.number, q.stem HAVING SUM(1 - a.is_correct) > 0
             ORDER BY accuracy ASC, wrong DESC LIMIT ?""",
-        conn,
-        params=params + [limit],
+        params + [limit],
     )
 
 

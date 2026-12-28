@@ -99,6 +99,21 @@ Muốn dùng file khác thì đặt biến môi trường `MCQ_DB=/đường/d�
 
 Thử ngay với sách mẫu: vào **Nhập sách**, chọn `samples/sach_mau.txt`.
 
+### Giữ dữ liệu qua các lần deploy (Neon Postgres, miễn phí)
+
+Streamlit Community Cloud xóa file của app mỗi lần khởi động lại, nên database SQLite mặc định sẽ mất sau mỗi lần
+deploy. Để lưu vĩnh viễn, dùng một database Postgres miễn phí trên Neon:
+
+1. Đăng ký tại https://neon.tech (đăng nhập bằng GitHub được) → **Create project** (chọn vùng gần bạn, ví dụ Singapore).
+2. Ở **Connection Details**, chép chuỗi kết nối dạng `postgresql://user:password@...neon.tech/neondb?sslmode=require`.
+3. Trên Streamlit: app → ⋮ → **Settings → Secrets**, thêm dòng `DATABASE_URL = "chuỗi vừa chép"` rồi **Save**.
+
+Thanh bên hiện **💾 Progress is saved permanently (Postgres)** là đã xong. Không đặt `DATABASE_URL` thì app dùng
+SQLite như cũ và hiện cảnh báo *Temporary storage*.
+
+**Sao lưu dự phòng:** *Question bank → Manage books → Backup & restore* tải toàn bộ dữ liệu (sách, câu hỏi, lịch sử
+làm bài, lịch ôn, đánh dấu, ghi chú) về một file, và khôi phục lại từ file đó (dùng được giữa SQLite và Postgres).
+
 ### Đặt mật khẩu đăng nhập
 
 Ứng dụng chỉ cho vào khi nhập đúng mật khẩu `APP_PASSWORD` (nhập sai 5 lần thì bị khóa 60 giây).
