@@ -121,3 +121,47 @@ def test_wiley_style_epub_with_auto_numbered_lists_and_answer_appendix():
         ("Chapter 2: Access Control", 2): (["B"], ["A", "B", "C", "D"]),
     }
     assert "owner is accountable" in res.questions[1].explanation
+
+
+def make_practice_tests_epub() -> bytes:
+    """Giống "CISSP Official Practice Tests": mục lục, "Chapter 9 / Practice Test 1" hai dòng, phụ lục đáp án."""
+    toc = """<html><body><nav epub:type="toc"><ol><li><a href="c01.xhtml">Chapter 1 Security</a></li>
+<li><a href="c09.xhtml">Chapter 9 Practice Test 1</a></li></ol></nav></body></html>"""
+    toc_page = """<html><body><h1>Contents</h1><ol><li><a href="intro.xhtml">Introduction</a>
+<ol><li><a href="#a">CISSP Certification</a></li><li><a href="#b">Taking the Exam</a></li><li><a href="#c">Tips</a></li></ol></li>
+<li><a href="ap.xhtml">Appendix: Answers to Review Questions</a><ol><li><a href="#x">Chapter 1: Security</a></li>
+<li><a href="#y">Chapter 9: Practice Test 1</a></li><li><a href="#z">Index</a></li></ol></li></ol></body></html>"""
+    def chapter(num, title, qs):
+        items = "".join(f"<li><p>{q}?</p><ol class='upper-alpha'><li>Opt one</li><li>Opt two</li><li>Opt three</li>"
+                        f"<li>Opt four</li></ol></li>" for q in qs)
+        return (f"<html><body><h1><span>Chapter {num}</span><br/><span>{title}</span></h1>"
+                f"<ol class='decimal'>{items}</ol></body></html>")
+    appendix = """<html><body><h1>Appendix Answers to Review Questions</h1>
+<h2>Chapter 1: Security and Risk Management (Domain 1)</h2><ol class="decimal">
+<li><p>C. Because one.</p></li><li><p>A. Because two.</p><p>More detail.</p></li><li><p>D. Three.</p></li></ol>
+<h2>Chapter 9: Practice Test 1</h2><ol class="decimal"><li><p>B. Test one.</p></li><li><p>B. Test two.</p></li>
+<li><p>A. Test three.</p></li></ol></body></html>"""
+    files = {"nav.xhtml": toc, "toc.xhtml": toc_page,
+             "c01.xhtml": chapter(1, "Security and Risk Management (Domain 1)", ["Q one", "Q two", "Q three"]),
+             "c09.xhtml": chapter(9, "Practice Test 1", ["T one", "T two", "T three"]), "ap.xhtml": appendix}
+    manifest = "".join(f'<item id="i{k}" href="{n}" media-type="application/xhtml+xml"'
+                       f'{" properties=\"nav\"" if n == "nav.xhtml" else ""}/>' for k, n in enumerate(files))
+    spine = "".join(f'<itemref idref="i{k}"/>' for k in range(len(files)))
+    opf = (f'<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0">'
+           f"<manifest>{manifest}</manifest><spine>{spine}</spine></package>")
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("META-INF/container.xml", CONTAINER)
+        z.writestr("OEBPS/content.opf", opf)
+        for n, html in files.items():
+            z.writestr(f"OEBPS/{n}", html)
+    return buf.getvalue()
+
+
+def test_practice_tests_book_skips_contents_and_matches_every_answer():
+    res = parse_with_rules("book.epub", make_practice_tests_epub())
+    got = {(q.chapter.split(":")[0], q.number): q.answer for q in res.questions}
+    assert got == {("Chapter 1", 1): ["C"], ("Chapter 1", 2): ["A"], ("Chapter 1", 3): ["D"],
+                   ("Chapter 9", 1): ["B"], ("Chapter 9", 2): ["B"], ("Chapter 9", 3): ["A"]}
+    assert not any("Introduction" in q.stem or "Appendix" in q.stem for q in res.questions)
+    assert any(q.chapter == "Chapter 9: Practice Test 1" for q in res.questions)

@@ -187,7 +187,7 @@ def pdf_text_ratio(pages: list[Page]) -> float:
 _EPUB_BLOCK = {"p", "div", "li", "h1", "h2", "h3", "h4", "h5", "h6", "tr", "section", "article", "blockquote",
                "dt", "dd", "table", "ol", "ul", "pre", "figcaption", "header", "footer"}
 _EPUB_BOLD = {"b", "strong", "u"}
-_EPUB_SKIP = {"script", "style", "head", "title"}
+_EPUB_SKIP = {"script", "style", "head", "title", "nav"}  # <nav>: mục lục
 
 
 def _read_epub(data: bytes) -> list[Page]:
@@ -217,10 +217,14 @@ def _read_epub(data: bytes) -> list[Page]:
         item = manifest.get(ref.get("idref"))
         if item is None or "html" not in (item.get("media-type") or ""):
             continue
+        if "nav" in (item.get("properties") or "").split():
+            continue  # trang mục lục chuẩn của EPUB 3
         path = posixpath.normpath(posixpath.join(base, item.get("href").split("#")[0]))
         if path not in names:
             continue
-        text = _epub_html_to_text(_decode(z.read(path)))
+        text, link_share = _epub_html_to_text(_decode(z.read(path)), with_link_share=True)
+        if link_share > 0.5:
+            continue  # phần lớn chữ là đường link: trang mục lục, danh mục hình/bảng...
         if text.strip():
             pages.append(Page(len(pages) + 1, text))
     if not pages:
@@ -249,7 +253,7 @@ def _ol_label(kind: str, n: int) -> str:
     return f"{chr(ord('A') + n - 1)}." if kind == "A" and 1 <= n <= 26 else f"{n}."
 
 
-def _epub_html_to_text(html: str) -> str:
+def _epub_html_to_text(html: str, with_link_share: bool = False):
     """HTML của một chương → các dòng chữ: mỗi đoạn/khối một dòng; phương án in đậm cả dòng → thêm dấu *."""
     from html.parser import HTMLParser
 
@@ -265,6 +269,8 @@ def _epub_html_to_text(html: str) -> str:
             # trình duyệt tự đánh. Ta đánh lại: [kiểu "1"/"A"/"a"/"i", số hiện tại]
             self.lists: list[list] = []
             self.pending = ""  # nhãn cần gắn vào đầu dòng kế tiếp
+            self.link = 0
+            self.n_link = self.n_all = 0  # số ký tự trong đường link / tổng số ký tự
 
         def flush(self):
             text = " ".join("".join(t for t, _ in self.buf).split())
@@ -305,6 +311,8 @@ def _epub_html_to_text(html: str) -> str:
                 self.flush()
             elif tag in _EPUB_BOLD:
                 self.bold += 1
+            elif tag == "a" and dict(attrs).get("href"):
+                self.link += 1
             elif tag in ("td", "th"):
                 self.buf.append(("   ", bool(self.bold)))
 
@@ -332,16 +340,23 @@ def _epub_html_to_text(html: str) -> str:
                 self.flush()
             elif tag in _EPUB_BOLD:
                 self.bold = max(0, self.bold - 1)
+            elif tag == "a":
+                self.link = max(0, self.link - 1)
 
         def handle_data(self, d):
             if not self.skip:
                 self.buf.append((d, bool(self.bold)))
+                k = len(d.strip())
+                self.n_all += k
+                if self.link:
+                    self.n_link += k
 
     p = P()
     p.feed(html)
     p.close()
     p.flush()
-    return "\n".join(lines)
+    text = "\n".join(lines)
+    return (text, p.n_link / max(p.n_all, 1)) if with_link_share else text
 
 
 def _read_docx(data: bytes) -> str:

@@ -30,8 +30,8 @@ CHAPTER_RE = re.compile(
 )
 # Tiêu đề phần không đánh số: đề thi mẫu, bài kiểm tra...
 SECTION_HEADING_RE = re.compile(
-    r"(?:^|\s)(SAMPLE\s+EXAM|PRACTICE\s+(?:EXAM|TEST)|MOCK\s+EXAM|POST-?\s?TEST|PRE-?\s?TEST|FINAL\s+EXAM|"
-    r"ĐỀ\s+THI\s+(?:THỬ|MẪU)|ĐỀ\s+MẪU|ĐỀ\s+KIỂM\s+TRA|BÀI\s+KIỂM\s+TRA(?:\s+CUỐI\s+KHÓA)?)(?=\s|$)",
+    r"(?:^|\s)((?:SAMPLE\s+EXAM|PRACTICE\s+(?:EXAM|TEST)|MOCK\s+EXAM|POST-?\s?TEST|PRE-?\s?TEST|FINAL\s+EXAM|"
+    r"ĐỀ\s+THI\s+(?:THỬ|MẪU)|ĐỀ\s+MẪU|ĐỀ\s+KIỂM\s+TRA|BÀI\s+KIỂM\s+TRA(?:\s+CUỐI\s+KHÓA)?)(?:\s+\d{1,3})?)(?=\s|$)",
     _I,
 )
 QUESTION_RE = re.compile(r"^\s*(?:Câu\s*hỏi|Câu|Question|Q)\s*(\d{1,4})\s*[.:)\-–—]?\s*(.*)$", _I)
@@ -241,9 +241,17 @@ class _Parser:
                 title = m.group(2).strip()
                 self.chapter = f"{kw} {m.group(1)}" + (f": {title}" if title else "")
                 self.last_entry = None
+                self.chapter_line_at = i  # dòng kế tiếp có thể là tên chương ("Chapter 9" / "Practice Test 1")
                 continue
 
             m = SECTION_HEADING_RE.search(line) if len(line.strip()) <= 45 else None
+            if m and getattr(self, "chapter_line_at", -1) == i - 1 and self.chapter_key \
+                    and self.chapter_key[0] != "section" and ":" not in self.chapter:
+                # "Chapter 9" rồi xuống dòng "Practice Test 1": đó là tên của chương, không phải phần mới
+                self.chapter = f"{self.chapter}: {line.strip()}"
+                kw, num = self.chapter_key
+                self.title_votes.setdefault(self.chapter_key, []).append(self.chapter)
+                continue
             if m:
                 key = ("section", re.sub(r"\W+", " ", m.group(1).upper()))
                 if key != self.chapter_key:
@@ -298,7 +306,9 @@ class _Parser:
 
         rename = {}
         for votes in self.title_votes.values():
-            best = Counter(votes).most_common(1)[0][0]
+            counts = Counter(votes)
+            # nhiều nhất; hòa thì lấy tên đầy đủ hơn ("Chapter 1: Security..." thay vì "Chapter 1")
+            best = max(counts, key=lambda v: (counts[v], len(v)))
             for v in set(votes):
                 rename[v] = best
         for item in (*self.questions, *self.entries):

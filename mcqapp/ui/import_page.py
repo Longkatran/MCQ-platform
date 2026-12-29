@@ -122,17 +122,19 @@ def render():
         st.warning(w)
     if len(result.warnings) > 20:
         st.caption(f"... and {len(result.warnings) - 20} more warnings.")
-    if not qs:
-        if method == "rules" and not up.name.lower().endswith(".pdf"):
-            # cho xem chữ app đọc được, để biết sách định dạng câu hỏi thế nào (gửi kèm khi cần hỗ trợ)
-            from ..importers.readers import read_pages
+    if method == "rules" and not up.name.lower().endswith((".pdf", ".json")):
+        # cho xem chữ app đọc được, để biết sách định dạng câu hỏi thế nào (gửi kèm khi cần hỗ trợ)
+        from ..importers.readers import read_pages
 
-            with st.expander("See the text the app read from this file"):
-                pages = read_pages(up.name, data)
-                text = "\n\n".join(p.text for p in pages)
-                st.caption(f"{len(pages)} sections, {len(text):,} characters. Questions are recognised when they look "
-                           "like “1. Question text” followed by options “A. …”, “B. …”.")
-                st.code(text[:8000] + ("\n..." if len(text) > 8000 else ""), language=None)
+        with st.expander("See the text the app read from this file", expanded=bool(st.session_state.get("text_find"))):
+            pages = read_pages(up.name, data)
+            find = st.text_input("Jump to text (e.g. Answers to Review Questions)", key="text_find")
+            text = "\n\n".join(p.text for p in pages)
+            at = max(0, text.lower().find(find.lower()) - 200) if find and find.lower() in text.lower() else 0
+            st.caption(f"{len(pages)} sections, {len(text):,} characters. Questions are recognised when they look "
+                       "like “1. Question text” followed by options “A. …”, “B. …”.")
+            st.code(text[at:at + 6000] + ("\n..." if len(text) > at + 6000 else ""), language=None)
+    if not qs:
         return
 
     df = pd.DataFrame(
@@ -161,8 +163,17 @@ def render():
     st.subheader("Save to question bank")
     title = st.text_input("Book title", value=Path(up.name).stem.replace("_", " ").replace("-", " ").strip())
     if n_ok < len(qs):
-        st.caption(f"{len(qs) - n_ok} questions without an answer are saved too, but they are left out of "
-                   "practice until you add the answer.")
+        only = st.checkbox(f"Save only questions with an answer ({n_ok} of {len(qs)})", value=True,
+                           help="Leaves out questions the app found no answer for, and anything that is not "
+                                "really a question (contents pages, headings...).")
+        if only:
+            qs = [q for q in qs if q.has_answer]
+        else:
+            st.caption(f"{len(qs) - n_ok} questions without an answer will be saved too, but they are left out of "
+                       "practice until you add the answer.")
+        if not qs:
+            st.info("No questions with an answer to save.")
+            return
     saving = st.session_state.get("saving_book")
     if not saving:
         same = db.find_same_book(conn, qs)
