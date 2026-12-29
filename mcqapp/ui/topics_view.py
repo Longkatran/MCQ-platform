@@ -5,7 +5,7 @@ import pandas as pd
 import streamlit as st
 
 from .. import db, topics
-from .insight_view import _api_key, _client, _credentials_hint
+from . import ai_keys
 
 
 def topics_panel(conn, book_ids) -> None:
@@ -24,8 +24,8 @@ def topics_panel(conn, book_ids) -> None:
         Topics=("Topic", lambda s: s[s != "—"].nunique())).rename(columns={"With_topic": "With a topic"})
     st.dataframe(summary, width="stretch")
 
-    if not (_api_key()):
-        _credentials_hint()
+    if not ai_keys.anthropic_key(conn):
+        ai_keys.no_key_hint(claude_only=True)
     else:
         c = st.columns([2, 1])
         chs = c[0].multiselect("Chapters to organise", db.chapters(conn, book_ids), placeholder="All chapters",
@@ -39,7 +39,7 @@ def topics_panel(conn, book_ids) -> None:
                    f"${topics.estimate_cost(len(todo))}")
         if todo and st.button("🗂 Organise into topics with Claude", type="primary"):
             bar = st.progress(0.0, "Reading the questions...")
-            client = _client()
+            client = ai_keys.claude_client(conn)
             try:
                 for chapter, mapping in topics.organise(
                     client, todo, on_progress=lambda i, n, label: bar.progress(i / n, label)

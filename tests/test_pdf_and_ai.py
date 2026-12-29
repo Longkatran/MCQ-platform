@@ -74,10 +74,10 @@ def test_ai_pipeline_merges_answer_key_across_chunks(monkeypatch):
         doc.new_page()
     import anthropic
     monkeypatch.setattr(anthropic, "Anthropic", lambda: fake)
-    r = parse_with_ai("book.pdf", doc.tobytes(), model="claude-opus-5-5")
+    r = parse_with_ai("book.pdf", doc.tobytes(), model="claude-opus-5-6")
     assert [(x.number, x.answer, x.explanation) for x in r.questions] == [(1, ["B"], "vì B"), (2, ["A"], "")]
     call = fake.calls[1]
-    assert call["model"] == "claude-opus-5-5"
+    assert call["model"] == "claude-opus-5-6"
     assert call["output_config"]["format"]["type"] == "json_schema"
     assert call["messages"][0]["content"][0]["type"] == "document"
     assert 'Chương 1' in call["messages"][0]["content"][1]["text"]  # chương được chuyển tiếp sang đoạn sau

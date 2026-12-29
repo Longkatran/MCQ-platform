@@ -30,13 +30,22 @@ các chủ đề nên tập trung.
 
 **🌙 Giao diện tối:** công tắc *Dark mode* ở thanh bên, được lưu lại cho lần sau.
 
+### 🔑 API key cho phần giải thích chi tiết
+
+Chỉ cần **một** khoá, đặt ở một trong hai nơi:
+- **Streamlit Secrets** (ưu tiên): `GEMINI_API_KEY = "AIza..."` (miễn phí, lấy ở aistudio.google.com) hoặc
+  `ANTHROPIC_API_KEY = "sk-ant-..."` (trả phí, console.anthropic.com).
+- Hoặc dán trong app: **⚙️ Settings → AI keys** (lưu trong database; có nút *Test key*). File sao lưu không bao giờ chứa khoá.
+
+Gemini dùng được cho 🧠 *Explain it simply*; 🗂 *Topics* và đọc sách bằng AI cần khoá Claude.
+
 ### 🧠 Phân tích dễ nhớ (Study notes)
 
 Sau khi trả lời, bấm **🧠 Explain it simply**. Claude viết ghi chú ngắn **dựa trên đúng đáp án và lời giải của sách**
 (không bao giờ đổi đáp án), gồm: khái niệm cốt lõi, vì sao đáp án đúng, vì sao các phương án khác sai, bẫy đề thi
 (MOST/FIRST/BEST...), câu ghi nhớ, cách áp dụng khi làm việc, quy tắc chung cho câu tương tự. Chọn ngôn ngữ ghi chú
 (English/Tiếng Việt) ở thanh bên. Ghi chú được lưu, mỗi câu chỉ tốn phí một lần. Tab **Question bank → 🧠 Study notes**
-tạo ghi chú cho cả chương/cả sách (ước tính ~$0,02/câu với Claude Opus 5.5).
+tạo ghi chú cho cả chương/cả sách (ước tính ~$0,02/câu với Claude Opus).
 
 Cần khóa API: thêm `ANTHROPIC_API_KEY = "sk-ant-..."` vào **Secrets** của app trên Streamlit.
 
@@ -53,7 +62,7 @@ Cần khóa API: thêm `ANTHROPIC_API_KEY = "sk-ant-..."` vào **Secrets** của
    `Justification:`). Câu in lại (vd đề thi mẫu cuối sách) được tự loại bỏ. Có thể chọn chỉ đọc một khoảng trang.
 2. **AI Claude**: cho PDF scan, sách có hình, bố cục phức tạp. Claude đọc trực tiếp từng đoạn 8 trang PDF và
    trả về dữ liệu có cấu trúc, kèm *chủ đề* cho từng câu (để phân tích chi tiết hơn chương).
-   Ứng dụng hiện chi phí ước tính trước khi chạy (Opus 5.5: khoảng $3 cho mỗi 100 trang, tùy độ dày chữ).
+   Ứng dụng hiện chi phí ước tính trước khi chạy (Claude Opus: khoảng $3 cho mỗi 100 trang, tùy độ dày chữ).
 
 ### Độ chính xác của đáp án
 

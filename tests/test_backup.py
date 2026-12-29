@@ -55,3 +55,15 @@ def test_same_book_is_detected_before_saving_again():
     other = [ParsedQuestion(chapter="C9", number=i, stem=f"other{i}?", options=[Option("A", "x"), Option("B", "y")],
                             answer=["A"]) for i in range(1, 21)]
     assert db.find_same_book(conn, other) is None
+
+
+def test_backup_never_contains_api_keys_and_restore_keeps_them():
+    conn = db.connect(":memory:")
+    db.set_setting(conn, "gemini_api_key", "AIza-secret-0000000000")
+    db.set_setting(conn, "theme", "dark")
+    dump = db.dump_all(conn)
+    assert "AIza-secret" not in dump and '"theme"' in dump
+    db.set_setting(conn, "theme", "light")
+    db.restore_all(conn, dump.encode())
+    assert db.get_setting(conn, "theme") == "dark"
+    assert db.get_setting(conn, "gemini_api_key") == "AIza-secret-0000000000"  # khoá vẫn còn sau khôi phục

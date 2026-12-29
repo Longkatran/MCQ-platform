@@ -14,7 +14,7 @@ from pathlib import Path
 from ..models import AnswerEntry, Option, ParsedQuestion, ParseResult
 from .readers import read_pages
 
-DEFAULT_MODEL = "claude-opus-5-5"
+DEFAULT_MODEL = "claude-opus-5-6"
 PAGES_PER_CHUNK = 8
 TEXT_CHARS_PER_CHUNK = 40_000
 
@@ -238,7 +238,7 @@ def _questions_from(out: dict, chunk: Chunk) -> Iterator[ParsedQuestion]:
 
 
 def estimate_cost(filename: str, data: bytes, page_range: tuple[int, int] | None = None) -> tuple[int, float]:
-    """Ước tính (số đoạn, chi phí USD) với Claude Opus 5.5 ($4/$20 mỗi triệu token vào/ra)."""
+    """Ước tính (số đoạn, chi phí USD) với Claude Opus 5.6 ($4/$20 mỗi triệu token vào/ra)."""
     if Path(filename).suffix.lower() == ".pdf":
         import pymupdf
 

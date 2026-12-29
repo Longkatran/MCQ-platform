@@ -7,11 +7,12 @@ import streamlit as st
 
 from .. import db
 from ..importers import SUPPORTED_EXTENSIONS, parse_json, parse_with_ai, parse_with_rules, pdf_page_count
+from . import ai_keys
 from .common import get_conn, has_claude_credentials
 
 AI_MODELS = {
-    "claude-opus-5-5": "Claude Opus 5.5 — most accurate (default)",
-    "claude-sonnet-5-5": "Claude Sonnet 5.5 — about half the cost",
+    "claude-opus-5-6": "Claude Opus 5.6 — most accurate (default)",
+    "claude-sonnet-5-6": "Claude Sonnet 5.6 — about half the cost",
     "claude-haiku-5-5": "Claude Haiku 5.5 — cheapest, for simply formatted books",
 }
 OCR_LANGUAGES = {"eng": "English", "eng+vie": "English and Vietnamese", "vie": "Vietnamese"}
@@ -66,12 +67,9 @@ def render():
 
             model = st.selectbox("Model", list(AI_MODELS), format_func=AI_MODELS.get)
             n_chunks, cost = estimate_cost(up.name, data, page_range)
-            st.info(f"{n_chunks} chunks will be sent to Claude. Estimated cost with Opus 5.5: about **${cost}**.")
-            if not has_claude_credentials():
-                st.warning(
-                    "No Anthropic credentials found. Run `ant auth login` in a terminal "
-                    "(or set the `ANTHROPIC_API_KEY` environment variable), then restart the app."
-                )
+            st.info(f"{n_chunks} chunks will be sent to Claude. Estimated cost with Claude Opus: about **${cost}**.")
+            if not (ai_keys.anthropic_key(conn) or has_claude_credentials()):
+                ai_keys.no_key_hint(claude_only=True)
     else:
         method, model = "json", None
 
@@ -94,7 +92,8 @@ def render():
                 def progress(i, n, label):
                     bar.progress(i / max(n, 1), f"Reading {label} ({i}/{n})")
 
-                result = parse_with_ai(up.name, data, model=model, on_progress=progress, page_range=page_range)
+                result = parse_with_ai(up.name, data, model=model, on_progress=progress, page_range=page_range,
+                                       client=ai_keys.claude_client(conn))
                 bar.empty()
         except Exception as e:  # show a friendly error instead of a crash page
             st.error(f"Could not read the file: {e}")

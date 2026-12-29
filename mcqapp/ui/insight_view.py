@@ -6,10 +6,11 @@ import os
 import streamlit as st
 
 from .. import db, insights
+from . import ai_keys
 
 MODELS = {
-    "claude-opus-5-5": "Claude Opus 5.5 — best explanations",
-    "claude-sonnet-5-5": "Claude Sonnet 5.5 — about half the cost",
+    "claude-opus-5-6": "Claude Opus 5.6 — best explanations",
+    "claude-sonnet-5-6": "Claude Sonnet 5.6 — about half the cost",
 }
 
 
@@ -21,28 +22,8 @@ def notes_language() -> str:
     )
 
 
-def _api_key() -> str | None:
-    key = os.environ.get("ANTHROPIC_API_KEY")
-    if key:
-        return key
-    try:
-        return st.secrets.get("ANTHROPIC_API_KEY")
-    except Exception:
-        return None
-
-
-def _client():
-    import anthropic
-
-    key = _api_key()
-    return anthropic.Anthropic(api_key=key) if key else anthropic.Anthropic()
-
-
-def _credentials_hint() -> None:
-    st.caption(
-        "🧠 Study notes need an Anthropic API key: add `ANTHROPIC_API_KEY = \"sk-ant-...\"` to the app's "
-        "**Secrets** (Streamlit: ⋮ → Settings → Secrets), then reload."
-    )
+def _has_notes_ai(conn) -> bool:
+    return ai_keys.notes_provider(conn) is not None or bool(os.environ.get("ANTHROPIC_AUTH_TOKEN"))
 
 
 def render_notes(notes: dict, answer: list[str]) -> None:
@@ -63,16 +44,17 @@ def notes_panel(conn, q: dict, key: str, language: str) -> None:
         return
     notes = db.get_insight(conn, q["id"], language)
     if notes is None:
-        if not (_api_key() or os.environ.get("ANTHROPIC_AUTH_TOKEN")):
-            _credentials_hint()
+        if not _has_notes_ai(conn):
+            ai_keys.no_key_hint()
             return
         if not st.button("🧠 Explain it simply", key=f"insight_{key}",
                          help="Plain-language notes based on the book's answer: concept, trap, memory hook, how to apply"):
             return
         with st.spinner("Writing study notes (10–30 seconds)..."):
             try:
-                model = st.session_state.get("notes_model", insights.DEFAULT_MODEL)
-                notes = insights.generate(_client(), q, language, model)
+                client, model, _ = ai_keys.notes_client(conn)
+                notes = insights.generate(client or ai_keys.claude_client(conn), q, language,
+                                          model or insights.DEFAULT_MODEL)
             except Exception as e:
                 st.error(f"Could not create study notes: {e}")
                 return
@@ -91,26 +73,36 @@ def bulk_panel(conn, book_ids) -> None:
         "Create **🧠 study notes** for many questions at once, so they are ready while you practise. "
         "Notes are saved, so each question is only paid for once per language."
     )
-    if not (_api_key() or os.environ.get("ANTHROPIC_AUTH_TOKEN")):
-        _credentials_hint()
+    if not _has_notes_ai(conn):
+        ai_keys.no_key_hint()
         return
     language = st.session_state.get("notes_lang", "en")
+    provider = ai_keys.notes_provider(conn) or "claude"
     c = st.columns([2, 2])
     chapters = c[0].multiselect("Chapters", db.chapters(conn, book_ids), placeholder="All chapters", key="bulk_ch")
-    model = c[1].selectbox("Model", list(MODELS), format_func=MODELS.get, key="notes_model")
+    if provider == "claude":
+        c[1].selectbox("Model", list(MODELS), format_func=MODELS.get, key="notes_model")
+    else:
+        c[1].markdown(f"**Gemini** · `{ai_keys.gemini_model(conn)}` (change in ⚙️ Settings)")
     todo = db.questions_without_insight(conn, language, book_ids, chapters or None)
-    cost = insights.estimate_cost(len(todo))
-    if model != insights.DEFAULT_MODEL:
-        cost = round(cost / 2, 2)
-    st.info(f"{len(todo)} questions have no {insights.LANGUAGES[language]} notes yet. "
-            f"Estimated cost: about **${cost}**. Keep this tab open while it runs.")
+    if provider == "gemini":
+        st.info(f"{len(todo)} questions have no {insights.LANGUAGES[language]} notes yet. Gemini's free tier "
+                "has daily limits: if it stops part-way, run again tomorrow — finished notes are kept.")
+    else:
+        cost = insights.estimate_cost(len(todo))
+        if st.session_state.get("notes_model", insights.DEFAULT_MODEL) != insights.DEFAULT_MODEL:
+            cost = round(cost / 2, 2)
+        st.info(f"{len(todo)} questions have no {insights.LANGUAGES[language]} notes yet. "
+                f"Estimated cost: about **${cost}**. Keep this tab open while it runs.")
     if not todo or not st.button(f"🧠 Create notes for {len(todo)} questions", type="primary"):
         return
     bar = st.progress(0.0, "Starting...")
     ok = failed = 0
-    client = _client()
+    client, model, _ = ai_keys.notes_client(conn)
+    client = client or ai_keys.claude_client(conn)
+    model = model or insights.DEFAULT_MODEL
     for qid, notes, err in insights.generate_many(
-        client, todo, language, model,
+        client, todo, language, model, workers=1 if provider == "gemini" else 4,
         on_progress=lambda i, n: bar.progress(i / n, f"Writing notes: {i}/{n}"),
     ):
         if notes:

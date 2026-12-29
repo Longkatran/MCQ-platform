@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 from collections import defaultdict
 
-DEFAULT_MODEL = "claude-opus-5-5"
+DEFAULT_MODEL = "claude-opus-5-6"
 BATCH = 40  # câu hỏi mỗi lần gán chủ đề
 
 PROPOSE_SCHEMA = {

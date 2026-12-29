@@ -43,7 +43,7 @@ def test_request_is_grounded_in_book_answer_and_language():
     prompt = sent["messages"][0]["content"]
     assert "<correct_answer>D</correct_answer>" in prompt and "compliance-oriented BIA" in prompt
     assert "Vietnamese" in prompt
-    assert sent["model"] == "claude-opus-5-5" and sent["fallbacks"] == "default"
+    assert sent["model"] == "claude-opus-5-6" and sent["fallbacks"] == "default"
     assert sent["output_config"]["format"]["type"] == "json_schema"
     assert "Never contradict" in sent["system"]
     # an explanation 'against' the book's correct option is dropped

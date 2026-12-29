@@ -34,10 +34,12 @@ def parse_with_rules(filename: str, data: bytes, page_range=None, ocr_lang: str 
     return result
 
 
-def parse_with_ai(filename: str, data: bytes, model: str, on_progress=None, page_range=None) -> ParseResult:
+def parse_with_ai(filename: str, data: bytes, model: str, on_progress=None, page_range=None,
+                  client=None) -> ParseResult:
     from .ai_parser import extract_with_ai
 
-    result = extract_with_ai(filename, data, model=model, on_progress=on_progress, page_range=page_range)
+    result = extract_with_ai(filename, data, model=model, on_progress=on_progress, page_range=page_range,
+                             client=client)
     result.questions = dedupe(result.questions)
     return merge_answers(result)
 

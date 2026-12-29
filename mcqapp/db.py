@@ -587,6 +587,8 @@ def dump_all(conn) -> str:
         rows = []
         for r in conn.execute(f"SELECT * FROM {t}").fetchall():
             d = dict(r)
+            if t == "settings" and _is_secret_setting(d.get("key", "")):
+                continue  # không bao giờ đưa API key vào file sao lưu
             for k, v in d.items():
                 if isinstance(v, (bytes, bytearray, memoryview)):
                     d[k] = {"__b64__": base64.b64encode(bytes(v)).decode()}
@@ -594,6 +596,10 @@ def dump_all(conn) -> str:
         tables[t] = rows
     return json.dumps({"format": BACKUP_FORMAT, "version": 1, "created_at": now().isoformat(), "tables": tables},
                       ensure_ascii=False)
+
+
+def _is_secret_setting(key: str) -> bool:
+    return key.endswith("_api_key")
 
 
 def is_backup(data: bytes) -> bool:
@@ -613,11 +619,16 @@ def restore_all(conn, data: bytes) -> dict[str, int]:
     counts = {}
     with conn:
         for t in reversed(BACKUP_TABLES):
-            conn.execute(f"DELETE FROM {t}")
+            if t == "settings":  # giữ API key đã lưu trong app (file sao lưu không chứa khoá)
+                conn.execute("DELETE FROM settings WHERE key NOT LIKE '%\\_api\\_key' ESCAPE '\\'")
+            else:
+                conn.execute(f"DELETE FROM {t}")
         for t in BACKUP_TABLES:
             cols = set(_table_columns(conn, t))
             groups: dict[tuple, list] = {}  # các dòng cùng bộ cột → ghi một lô
             for row in payload["tables"].get(t, []):
+                if t == "settings" and _is_secret_setting(str(row.get("key", ""))):
+                    continue
                 row = {k: (base64.b64decode(v["__b64__"]) if isinstance(v, dict) and "__b64__" in v else v)
                        for k, v in row.items() if k in cols}
                 if row:

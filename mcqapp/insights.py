@@ -4,14 +4,14 @@ The book's answer is treated as authoritative: the notes explain *why* it is rig
 wrong, the exam trap, a memory hook and how to apply the idea at work. Notes are cached in the database, so each
 question is paid for once per language.
 
-Needs Anthropic credentials: `ANTHROPIC_API_KEY` (e.g. in Streamlit secrets) or an `ant auth login` profile.
+Works with Claude (an anthropic client) or Google Gemini (a gemini.GeminiClient, free tier available).
 """
 from __future__ import annotations
 
 import json
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-DEFAULT_MODEL = "claude-opus-5-5"
+DEFAULT_MODEL = "claude-opus-5-6"
 LANGUAGES = {"en": "English", "vi": "Tiếng Việt"}
 # Rough cost per question with Opus 5.5 ($4 / $20 per million input / output tokens)
 EST_INPUT_TOKENS, EST_OUTPUT_TOKENS = 1_500, 900
@@ -84,6 +84,14 @@ def generate(client, q: dict, language: str = "en", model: str = DEFAULT_MODEL) 
         lang_rule = ("Write all fields in Vietnamese. Keep the book's technical terms in English "
                      "and add a short Vietnamese gloss where it helps.")
     prompt = f"{_question_block(q)}\n\n{FIELD_GUIDE}\n\n{lang_rule}"
+    from .gemini import GeminiClient, GeminiError
+
+    if isinstance(client, GeminiClient):
+        try:
+            text = client.generate_json(SYSTEM, prompt, SCHEMA)
+        except GeminiError as e:
+            raise InsightError(str(e)) from e
+        return _clean(text, q)
     message = client.beta.messages.create(
         model=model,
         max_tokens=4000,
@@ -98,10 +106,17 @@ def generate(client, q: dict, language: str = "en", model: str = DEFAULT_MODEL) 
     if message.stop_reason == "max_tokens":
         raise InsightError("The analysis was cut off. Please try again.")
     text = "".join(b.text for b in message.content if b.type == "text")
+    return _clean(text, q)
+
+
+def _clean(text: str, q: dict) -> dict:
     try:
         notes = json.loads(text)
     except json.JSONDecodeError as e:
-        raise InsightError(f"Could not read Claude's answer: {e}") from e
+        raise InsightError(f"Could not read the AI's answer: {e}") from e
+    missing = [k for k in SCHEMA["required"] if k not in notes]
+    if missing:
+        raise InsightError(f"The AI's answer is missing: {', '.join(missing)}. Please try again.")
     # Keep only explanations for options that really are wrong (the model must not argue with the book)
     correct = set(q["answer"])
     notes["why_others_wrong"] = [w for w in notes.get("why_others_wrong", []) if w.get("label") not in correct]

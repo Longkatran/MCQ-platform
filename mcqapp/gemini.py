@@ -1,0 +1,78 @@
+"""Google Gemini (has a free tier) as an alternative to Claude for study notes.
+
+Uses the public REST API with Python's standard library, so no extra package is needed.
+Get a free key at https://aistudio.google.com → Get API key.
+"""
+from __future__ import annotations
+
+import json
+import urllib.error
+import urllib.request
+
+DEFAULT_MODEL = "gemini-2.5-flash"
+API = "https://generativelanguage.googleapis.com/v1beta"
+
+
+class GeminiError(RuntimeError):
+    pass
+
+
+def _openapi_schema(schema: dict) -> dict:
+    """Gemini's responseSchema is an OpenAPI subset: drop keys it does not accept (additionalProperties)."""
+    if isinstance(schema, dict):
+        return {k: _openapi_schema(v) for k, v in schema.items() if k != "additionalProperties"}
+    if isinstance(schema, list):
+        return [_openapi_schema(v) for v in schema]
+    return schema
+
+
+class GeminiClient:
+    def __init__(self, api_key: str, model: str = DEFAULT_MODEL, timeout: int = 90):
+        self.api_key, self.model, self.timeout = api_key, model, timeout
+
+    def _call(self, method: str, path: str, body: dict | None = None) -> dict:
+        req = urllib.request.Request(
+            f"{API}/{path}", method=method,
+            data=json.dumps(body).encode() if body is not None else None,
+            headers={"x-goog-api-key": self.api_key, "Content-Type": "application/json"},
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout) as r:
+                return json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            try:
+                msg = json.loads(e.read()).get("error", {}).get("message", "")
+            except Exception:
+                msg = ""
+            if e.code == 429:
+                raise GeminiError("Gemini's free limit was reached. Wait a minute (or until tomorrow for the "
+                                  "daily limit) and try again.") from e
+            if e.code in (400, 401, 403) and ("API key" in msg or "API_KEY" in msg or e.code != 400):
+                raise GeminiError("Gemini did not accept this API key. Check it in ⚙️ Settings.") from e
+            if e.code == 404:
+                raise GeminiError(f"Gemini model “{self.model}” was not found. Choose another in ⚙️ Settings.") from e
+            raise GeminiError(f"Gemini error {e.code}: {msg or e.reason}") from e
+        except urllib.error.URLError as e:
+            raise GeminiError(f"Could not reach Gemini: {e.reason}") from e
+
+    def check(self) -> None:
+        """Raise GeminiError if the key or model does not work."""
+        self._call("GET", f"models/{self.model}")
+
+    def generate_json(self, system: str, prompt: str, schema: dict, max_tokens: int = 4000) -> str:
+        data = self._call("POST", f"models/{self.model}:generateContent", {
+            "systemInstruction": {"parts": [{"text": system}]},
+            "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+            "generationConfig": {"responseMimeType": "application/json",
+                                 "responseSchema": _openapi_schema(schema), "maxOutputTokens": max_tokens},
+        })
+        cands = data.get("candidates") or []
+        if not cands:
+            reason = (data.get("promptFeedback") or {}).get("blockReason", "no answer")
+            raise GeminiError(f"Gemini gave no answer ({reason}).")
+        c = cands[0]
+        if c.get("finishReason") == "MAX_TOKENS":
+            raise GeminiError("The analysis was cut off. Please try again.")
+        if c.get("finishReason") in ("SAFETY", "RECITATION", "PROHIBITED_CONTENT", "BLOCKLIST"):
+            raise GeminiError("Gemini declined to analyse this question.")
+        return "".join(p.get("text", "") for p in (c.get("content") or {}).get("parts", []))
