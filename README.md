@@ -8,7 +8,7 @@ Thả file sách (PDF, Word, TXT) đã có sẵn câu hỏi trắc nghiệm, đ�
 
 | Mục | Làm gì |
 |---|---|
-| 📥 **Nhập sách** | Đọc PDF / DOCX / TXT / MD / JSON. Tách chương, câu hỏi, phương án, đáp án, lời giải. Xem trước trước khi lưu. |
+| 📥 **Nhập sách** | Đọc PDF / EPUB / DOCX / TXT / MD / JSON. Tách chương, câu hỏi, phương án, đáp án, lời giải. Xem trước trước khi lưu. |
 | ✍️ **Luyện tập** | 8 chế độ: Thông minh, Ôn câu đến hạn, Tập trung điểm yếu, Câu mới, Làm lại câu sai, Câu đã đánh dấu, Ngẫu nhiên, Thi thử. Hiện đáp án và lời giải ngay sau mỗi câu (trừ Thi thử). Hỗ trợ câu nhiều đáp án. |
 | 📊 **Tổng quan** | Số câu đã làm/thành thạo, độ chính xác, chuỗi ngày học, gợi ý việc nên làm hôm nay, tình trạng từng chương. |
 | 🔎 **Phân tích** | Độ chính xác gần đây theo chương/chủ đề, xếp loại 🔴 Cần cải thiện / 🟠 Cần ôn tập / 🟢 Vững, xu hướng theo ngày, những câu hay sai nhất. |
@@ -153,7 +153,7 @@ Hoặc đặt biến môi trường `ANTHROPIC_API_KEY` bằng khóa API lấy t
 app.py                      điều hướng các trang (Streamlit)
 mcqapp/
   importers/
-    readers.py              đọc chữ từ PDF (xử lý 2 cột) / DOCX / TXT
+    readers.py              đọc chữ từ PDF (xử lý 2 cột) / EPUB / DOCX / TXT
     rule_parser.py          tách câu hỏi theo quy tắc
     ai_parser.py            tách câu hỏi bằng Claude (structured output)
     merge.py                ghép bảng đáp án/lời giải tách rời vào câu hỏi, lọc câu trùng

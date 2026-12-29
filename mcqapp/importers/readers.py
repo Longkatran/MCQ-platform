@@ -5,7 +5,7 @@ import io
 from dataclasses import dataclass, field
 from pathlib import Path
 
-SUPPORTED_EXTENSIONS = (".pdf", ".docx", ".txt", ".md")
+SUPPORTED_EXTENSIONS = (".pdf", ".epub", ".docx", ".txt", ".md")
 
 
 @dataclass
@@ -34,6 +34,8 @@ def read_pages(
         return _read_pdf(data, page_range, ocr_lang, on_progress)
     if ext == ".docx":
         return [Page(1, _read_docx(data))]
+    if ext == ".epub":
+        return _read_epub(data)
     if ext in (".txt", ".md"):
         return [Page(1, _decode(data))]
     raise ValueError(f"{ext} files are not supported. Use: {', '.join(SUPPORTED_EXTENSIONS)}")
@@ -177,6 +179,107 @@ def pdf_text_ratio(pages: list[Page]) -> float:
     if not pages:
         return 0.0
     return sum(1 for p in pages if len(p.text.strip()) > 50) / len(pages)
+
+
+# ---------------- EPUB ----------------
+
+_EPUB_BLOCK = {"p", "div", "li", "h1", "h2", "h3", "h4", "h5", "h6", "tr", "section", "article", "blockquote",
+               "dt", "dd", "table", "ol", "ul", "pre", "figcaption", "header", "footer"}
+_EPUB_BOLD = {"b", "strong", "u"}
+_EPUB_SKIP = {"script", "style", "head", "title"}
+
+
+def _read_epub(data: bytes) -> list[Page]:
+    """Đọc EPUB theo thứ tự đọc của sách (spine). Mỗi tệp chương = một "trang"."""
+    import posixpath
+    import zipfile
+    from xml.etree import ElementTree as ET
+
+    try:
+        z = zipfile.ZipFile(io.BytesIO(data))
+    except zipfile.BadZipFile as e:
+        raise ValueError("This EPUB file is damaged or not a real EPUB.") from e
+    names = set(z.namelist())
+    if "META-INF/container.xml" not in names:
+        raise ValueError("This EPUB file has no table of contents (META-INF/container.xml).")
+    ns = {"c": "urn:oasis:names:tc:opendocument:xmlns:container", "o": "http://www.idpf.org/2007/opf"}
+    opf_path = ET.fromstring(z.read("META-INF/container.xml")).find(".//c:rootfile", ns).get("full-path")
+    opf = ET.fromstring(z.read(opf_path))
+    base = posixpath.dirname(opf_path)
+    manifest = {it.get("id"): it for it in opf.iterfind(".//o:manifest/o:item", ns)}
+    if any(it.get("properties", "").find("encryption") >= 0 for it in manifest.values()) or \
+            "META-INF/encryption.xml" in names and b"EncryptedData" in z.read("META-INF/encryption.xml"):
+        raise ValueError("This EPUB is DRM-protected (encrypted), so its text can't be read. "
+                         "Use a DRM-free copy or a PDF of the book.")
+    pages = []
+    for ref in opf.iterfind(".//o:spine/o:itemref", ns):
+        item = manifest.get(ref.get("idref"))
+        if item is None or "html" not in (item.get("media-type") or ""):
+            continue
+        path = posixpath.normpath(posixpath.join(base, item.get("href").split("#")[0]))
+        if path not in names:
+            continue
+        text = _epub_html_to_text(_decode(z.read(path)))
+        if text.strip():
+            pages.append(Page(len(pages) + 1, text))
+    if not pages:
+        raise ValueError("No text found in this EPUB.")
+    return pages
+
+
+def _epub_html_to_text(html: str) -> str:
+    """HTML của một chương → các dòng chữ: mỗi đoạn/khối một dòng; phương án in đậm cả dòng → thêm dấu *."""
+    from html.parser import HTMLParser
+
+    lines: list[str] = []
+
+    class P(HTMLParser):
+        def __init__(self):
+            super().__init__(convert_charrefs=True)
+            self.buf: list[tuple[str, bool]] = []  # (chữ, đang in đậm?)
+            self.bold = 0
+            self.skip = 0
+
+        def flush(self):
+            text = " ".join("".join(t for t, _ in self.buf).split())
+            if text:
+                visible = [b for t, b in self.buf if t.strip()]
+                if visible and all(visible) and _looks_like_option(text):
+                    text = "*" + text
+                lines.append(text)
+            self.buf = []
+
+        def handle_starttag(self, tag, attrs):
+            if tag in _EPUB_SKIP:
+                self.skip += 1
+            elif tag in _EPUB_BLOCK or tag == "br":
+                self.flush()
+            elif tag in _EPUB_BOLD:
+                self.bold += 1
+            elif tag in ("td", "th"):
+                self.buf.append(("   ", bool(self.bold)))
+
+        def handle_startendtag(self, tag, attrs):
+            if tag == "br":
+                self.flush()
+
+        def handle_endtag(self, tag):
+            if tag in _EPUB_SKIP:
+                self.skip = max(0, self.skip - 1)
+            elif tag in _EPUB_BLOCK:
+                self.flush()
+            elif tag in _EPUB_BOLD:
+                self.bold = max(0, self.bold - 1)
+
+        def handle_data(self, d):
+            if not self.skip:
+                self.buf.append((d, bool(self.bold)))
+
+    p = P()
+    p.feed(html)
+    p.close()
+    p.flush()
+    return "\n".join(lines)
 
 
 def _read_docx(data: bytes) -> str:

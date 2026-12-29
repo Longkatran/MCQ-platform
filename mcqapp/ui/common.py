@@ -120,7 +120,7 @@ APP_CSS = """
   content: "Drag and drop your book here"; display: block; font-size: 1.15rem; font-weight: 600; color: var(--mcq-title);
 }
 [data-testid="stFileUploaderDropzoneInstructions"] > div > span::after {
-  content: "PDF (scanned too), Word, TXT or JSON · up to 300 MB"; display: block;
+  content: "PDF (scanned too), EPUB, Word, TXT or JSON · up to 300 MB"; display: block;
   font-size: .85rem; color: var(--mcq-muted); margin-top: 4px;
 }
 .st-key-restore_zone [data-testid="stFileUploaderDropzoneInstructions"] > div::before { content: "💾"; }
