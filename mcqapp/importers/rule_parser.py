@@ -64,7 +64,11 @@ EXPLANATION_RE = re.compile(
 KEY_HEADING_RE = re.compile(
     r"^\s*(?:BẢNG\s*|GỢI\s*Ý\s*)?(?:ĐÁP\s*ÁN|ANSWER\s*KEYS?|ANSWERS|HƯỚNG\s*DẪN\s*GIẢI|LỜI\s*GIẢI)"
     r"(?:\s*(?:VÀ|&|AND)\s*(?:LỜI\s*GIẢI|GIẢI\s*THÍCH|HƯỚNG\s*DẪN\s*GIẢI|EXPLANATIONS?)(?:\s*CHI\s*TIẾT)?)?"
-    r"(?:\s*CHI\s*TIẾT)?(?:\s*(?:CHƯƠNG|CHAPTER|PHẦN)\s*\S+)?\s*[:.]?\s*$",
+    r"(?:\s*CHI\s*TIẾT)?(?:\s*(?:CHƯƠNG|CHAPTER|PHẦN)\s*\S+)?\s*[:.]?\s*$"
+    # Sách tiếng Anh (Sybex/Wiley, ISC2...): "Appendix A: Answers to Review Questions", "Answers to Chapter 3 Questions"
+    r"|^\s*(?:APPENDIX\s*[A-Z0-9]{0,2}\s*[:.\-–—]?\s*)?ANSWERS?\s+(?:TO|FOR)\s+(?:THE\s+)?"
+    r"(?:(?:REVIEW|PRACTICE|ASSESSMENT|CHAPTER(?:\s+\d{1,3})?|SELF[-\s]?TEST|END[-\s]OF[-\s]CHAPTER|EXAM)\s*)+"
+    r"(?:QUESTIONS|TESTS?|EXAMS?)\s*[:.]?\s*$",
     _I,
 )
 KEY_ENTRY_RE = re.compile(

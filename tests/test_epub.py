@@ -73,3 +73,51 @@ def test_drm_epub_gives_a_clear_message():
 def test_not_an_epub():
     with pytest.raises(ValueError, match="damaged"):
         read_pages("book.epub", b"not a zip")
+
+
+
+def _wiley_chapter(n, title):
+    return f"""<html><body><section><h1><span>Chapter {n}</span> <span>{title}</span></h1>
+<p>Some reading text about {title}.</p>
+<section><h2>Review Questions</h2><ol class="decimal">
+<li><p>Which of the following is the <i>primary</i> goal of {title}?</p>
+<ol class="upper-alpha"><li>Confidentiality</li><li>Integrity</li><li>Availability</li><li>All of the above</li></ol></li>
+<li><p>Who is accountable for data?</p>
+<ol class="upper-alpha"><li>Custodian</li><li>Owner</li><li>User</li><li>Auditor</li></ol></li>
+</ol></section></section></body></html>"""
+
+
+WILEY_APPENDIX = """<html><body><h1>Appendix Answers to Review Questions</h1>
+<section><h2>Chapter 1: Security Principles</h2><ol class="decimal">
+<li><p><b>D.</b> All three are goals of security.</p></li><li><p>B. The owner is accountable.</p></li></ol></section>
+<section><h2>Chapter 2: Access Control</h2><ol class="decimal">
+<li><p>A. Confidentiality comes first here.</p></li><li><p>B. Owner again.</p></li></ol></section></body></html>"""
+
+
+def make_wiley_epub() -> bytes:
+    opf = """<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0"><manifest>
+<item id="c1" href="c01.xhtml" media-type="application/xhtml+xml"/>
+<item id="c2" href="c02.xhtml" media-type="application/xhtml+xml"/>
+<item id="ap" href="bapp01.xhtml" media-type="application/xhtml+xml"/></manifest>
+<spine><itemref idref="c1"/><itemref idref="c2"/><itemref idref="ap"/></spine></package>"""
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("META-INF/container.xml", CONTAINER)
+        z.writestr("OEBPS/content.opf", opf)
+        z.writestr("OEBPS/c01.xhtml", _wiley_chapter(1, "Security Principles"))
+        z.writestr("OEBPS/c02.xhtml", _wiley_chapter(2, "Access Control"))
+        z.writestr("OEBPS/bapp01.xhtml", WILEY_APPENDIX)
+    return buf.getvalue()
+
+
+def test_wiley_style_epub_with_auto_numbered_lists_and_answer_appendix():
+    """Sybex/Wiley (sách ISC2...): số câu và chữ A–D do <ol> tự đánh, đáp án ở phụ lục cuối sách."""
+    res = parse_with_rules("book.epub", make_wiley_epub())
+    got = {(q.chapter, q.number): (q.answer, [o.label for o in q.options]) for q in res.questions}
+    assert got == {
+        ("Chapter 1: Security Principles", 1): (["D"], ["A", "B", "C", "D"]),
+        ("Chapter 1: Security Principles", 2): (["B"], ["A", "B", "C", "D"]),
+        ("Chapter 2: Access Control", 1): (["A"], ["A", "B", "C", "D"]),
+        ("Chapter 2: Access Control", 2): (["B"], ["A", "B", "C", "D"]),
+    }
+    assert "owner is accountable" in res.questions[1].explanation

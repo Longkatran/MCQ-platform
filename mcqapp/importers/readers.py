@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import io
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -227,6 +228,27 @@ def _read_epub(data: bytes) -> list[Page]:
     return pages
 
 
+_HAS_LABEL = re.compile(r"^\(?([0-9]{1,4}|[A-Ha-h])[.):]\s")
+
+
+def _ol_kind(attrs: dict, nested: bool) -> str:
+    """Kiểu đánh số của <ol>: theo type=, theo class/style (upper-alpha...), nếu không thì
+    danh sách lồng trong danh sách số được coi là phương án A, B, C."""
+    t = attrs.get("type")
+    if t in ("1", "A", "a", "I", "i"):
+        return {"a": "A", "I": "1", "i": "1"}.get(t, t)
+    hint = f"{attrs.get('class', '')} {attrs.get('style', '')}".lower()
+    if "alpha" in hint or "latin" in hint or "letter" in hint:
+        return "A"
+    if "decimal" in hint or "number" in hint:
+        return "1"
+    return "A" if nested else "1"
+
+
+def _ol_label(kind: str, n: int) -> str:
+    return f"{chr(ord('A') + n - 1)}." if kind == "A" and 1 <= n <= 26 else f"{n}."
+
+
 def _epub_html_to_text(html: str) -> str:
     """HTML của một chương → các dòng chữ: mỗi đoạn/khối một dòng; phương án in đậm cả dòng → thêm dấu *."""
     from html.parser import HTMLParser
@@ -239,9 +261,22 @@ def _epub_html_to_text(html: str) -> str:
             self.buf: list[tuple[str, bool]] = []  # (chữ, đang in đậm?)
             self.bold = 0
             self.skip = 0
+            # Danh sách <ol>: nhiều EPUB (Wiley/Sybex...) không ghi số "1." hay "A." trong chữ mà để
+            # trình duyệt tự đánh. Ta đánh lại: [kiểu "1"/"A"/"a"/"i", số hiện tại]
+            self.lists: list[list] = []
+            self.pending = ""  # nhãn cần gắn vào đầu dòng kế tiếp
 
         def flush(self):
             text = " ".join("".join(t for t, _ in self.buf).split())
+            if text and self.pending:
+                m = _HAS_LABEL.match(text)
+                if not m:
+                    text = f"{self.pending} {text}"
+                elif self.pending[0].isdigit() and not m.group(1).isdigit():
+                    # chữ đã có "B. ..." trong danh sách số: là phương án (A, B, C theo thứ tự) hay đáp án ở
+                    # phụ lục ("1. B. giải thích", chữ cái lộn xộn)? Quyết định khi danh sách kết thúc.
+                    self.lists[-1][2].append((len(lines), self.pending, m.group(1).upper()))
+                self.pending = ""
             if text:
                 visible = [b for t, b in self.buf if t.strip()]
                 if visible and all(visible) and _looks_like_option(text):
@@ -250,6 +285,20 @@ def _epub_html_to_text(html: str) -> str:
             self.buf = []
 
         def handle_starttag(self, tag, attrs):
+            if tag == "ol":
+                self.flush()
+                a = dict(attrs)
+                kind = _ol_kind(a, nested=any(l[0] == "1" for l in self.lists))
+                start = int(a["start"]) if (a.get("start") or "").isdigit() else 1
+                self.lists.append([kind, start - 1, []])
+            elif tag == "ul":
+                self.flush()
+                self.lists.append([None, 0, []])
+            elif tag == "li":
+                self.flush()
+                if self.lists and self.lists[-1][0]:
+                    self.lists[-1][1] += 1
+                    self.pending = _ol_label(*self.lists[-1][:2])
             if tag in _EPUB_SKIP:
                 self.skip += 1
             elif tag in _EPUB_BLOCK or tag == "br":
@@ -264,6 +313,19 @@ def _epub_html_to_text(html: str) -> str:
                 self.flush()
 
         def handle_endtag(self, tag):
+            if tag in ("ol", "ul"):
+                self.flush()
+                if self.lists:
+                    mixed = self.lists.pop()[2]
+                    letters = [lt for _, _, lt in mixed]
+                    before = lines[mixed[0][0] - 1].rstrip() if mixed and mixed[0][0] > 0 else ""
+                    # là phương án: A, B, C… liên tiếp và (≥3 mục, hoặc ngay sau một câu hỏi "...?" / "...:")
+                    options = letters == [chr(ord("A") + k) for k in range(len(letters))] and (
+                        len(letters) >= 3 or before.endswith(("?", ":")))
+                    if letters and not options:
+                        for idx, label, _ in mixed:  # không phải A, B, C… liên tiếp → là đáp án: gắn số câu
+                            lines[idx] = f"{label} {lines[idx]}"
+                return
             if tag in _EPUB_SKIP:
                 self.skip = max(0, self.skip - 1)
             elif tag in _EPUB_BLOCK:

@@ -123,6 +123,16 @@ def render():
     if len(result.warnings) > 20:
         st.caption(f"... and {len(result.warnings) - 20} more warnings.")
     if not qs:
+        if method == "rules" and not up.name.lower().endswith(".pdf"):
+            # cho xem chữ app đọc được, để biết sách định dạng câu hỏi thế nào (gửi kèm khi cần hỗ trợ)
+            from ..importers.readers import read_pages
+
+            with st.expander("See the text the app read from this file"):
+                pages = read_pages(up.name, data)
+                text = "\n\n".join(p.text for p in pages)
+                st.caption(f"{len(pages)} sections, {len(text):,} characters. Questions are recognised when they look "
+                           "like “1. Question text” followed by options “A. …”, “B. …”.")
+                st.code(text[:8000] + ("\n..." if len(text) > 8000 else ""), language=None)
         return
 
     df = pd.DataFrame(
