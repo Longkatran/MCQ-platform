@@ -83,11 +83,12 @@ def bulk_panel(conn, book_ids) -> None:
     if provider == "claude":
         c[1].selectbox("Model", list(MODELS), format_func=MODELS.get, key="notes_model")
     else:
-        c[1].markdown(f"**Gemini** · `{ai_keys.gemini_model(conn)}` (change in ⚙️ Settings)")
+        c[1].markdown(f"**{ai_keys.PROVIDERS[provider].name}** · `{ai_keys.model_for(conn, provider)}` "
+                      "(change in ⚙️ Settings)")
     todo = db.questions_without_insight(conn, language, book_ids, chapters or None)
-    if provider == "gemini":
-        st.info(f"{len(todo)} questions have no {insights.LANGUAGES[language]} notes yet. Gemini's free tier "
-                "has daily limits: if it stops part-way, run again tomorrow — finished notes are kept.")
+    if provider != "claude":
+        st.info(f"{len(todo)} questions have no {insights.LANGUAGES[language]} notes yet. Free tiers have "
+                "per-minute and daily limits: if it stops part-way, run again later — finished notes are kept.")
     else:
         cost = insights.estimate_cost(len(todo))
         if st.session_state.get("notes_model", insights.DEFAULT_MODEL) != insights.DEFAULT_MODEL:
@@ -102,7 +103,7 @@ def bulk_panel(conn, book_ids) -> None:
     client = client or ai_keys.claude_client(conn)
     model = model or insights.DEFAULT_MODEL
     for qid, notes, err in insights.generate_many(
-        client, todo, language, model, workers=1 if provider == "gemini" else 4,
+        client, todo, language, model, workers=4 if provider == "claude" else 1,
         on_progress=lambda i, n: bar.progress(i / n, f"Writing notes: {i}/{n}"),
     ):
         if notes:

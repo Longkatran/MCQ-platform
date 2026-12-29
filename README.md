@@ -32,12 +32,19 @@ các chủ đề nên tập trung.
 
 ### 🔑 API key cho phần giải thích chi tiết
 
-Chỉ cần **một** khoá, đặt ở một trong hai nơi:
-- **Streamlit Secrets** (ưu tiên): `GEMINI_API_KEY = "AIza..."` (miễn phí, lấy ở aistudio.google.com) hoặc
-  `ANTHROPIC_API_KEY = "sk-ant-..."` (trả phí, console.anthropic.com).
-- Hoặc dán trong app: **⚙️ Settings → AI keys** (lưu trong database; có nút *Test key*). File sao lưu không bao giờ chứa khoá.
+Chỉ cần **một** khoá của bất kỳ nhà cung cấp nào, dán trong **⚙️ Settings → Add a provider** (có nút *Test key*,
+tải danh sách model thật) hoặc đặt trong Streamlit Secrets (được ưu tiên):
 
-Gemini dùng được cho 🧠 *Explain it simply*; 🗂 *Topics* và đọc sách bằng AI cần khoá Claude.
+| Nhà cung cấp | Nhãn | Tên trong Secrets |
+|---|---|---|
+| Google Gemini | ⭐ Nên dùng · miễn phí | `GEMINI_API_KEY` |
+| Groq / Mistral / OpenRouter | miễn phí (có giới hạn) | `GROQ_API_KEY` / `MISTRAL_API_KEY` / `OPENROUTER_API_KEY` |
+| Anthropic Claude | trả phí · tốt nhất | `ANTHROPIC_API_KEY` |
+| DeepSeek / OpenAI / xAI | trả phí | `DEEPSEEK_API_KEY` / `OPENAI_API_KEY` / `XAI_API_KEY` |
+| Khác (chuẩn API kiểu OpenAI) | nâng cao | `CUSTOM_LLM_API_KEY` + `CUSTOM_LLM_BASE_URL` |
+
+Mọi nhà cung cấp đều dùng được cho 🧠 *Explain it simply*; 🗂 *Topics* và đọc sách bằng AI cần khoá Claude.
+File sao lưu không bao giờ chứa khoá.
 
 ### 🧠 Phân tích dễ nhớ (Study notes)
 

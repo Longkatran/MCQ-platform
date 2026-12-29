@@ -55,6 +55,11 @@ class GeminiClient:
         except urllib.error.URLError as e:
             raise GeminiError(f"Could not reach Gemini: {e.reason}") from e
 
+    def list_models(self) -> list[str]:
+        data = self._call("GET", "models?pageSize=1000")
+        return sorted(m["name"].removeprefix("models/") for m in data.get("models", [])
+                      if "generateContent" in m.get("supportedGenerationMethods", []))
+
     def check(self) -> None:
         """Raise GeminiError if the key or model does not work."""
         self._call("GET", f"models/{self.model}")

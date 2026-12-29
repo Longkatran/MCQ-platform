@@ -85,11 +85,12 @@ def generate(client, q: dict, language: str = "en", model: str = DEFAULT_MODEL) 
                      "and add a short Vietnamese gloss where it helps.")
     prompt = f"{_question_block(q)}\n\n{FIELD_GUIDE}\n\n{lang_rule}"
     from .gemini import GeminiClient, GeminiError
+    from .openai_compat import LLMError, OpenAICompatClient
 
-    if isinstance(client, GeminiClient):
+    if isinstance(client, (GeminiClient, OpenAICompatClient)):
         try:
             text = client.generate_json(SYSTEM, prompt, SCHEMA)
-        except GeminiError as e:
+        except (GeminiError, LLMError) as e:
             raise InsightError(str(e)) from e
         return _clean(text, q)
     message = client.beta.messages.create(
