@@ -123,6 +123,13 @@ def client_for(conn, provider: str):
     return OpenAICompatClient(base_url_for(conn, provider), key, model_for(conn, provider), p.name, headers=headers)
 
 
+def client_for_model(conn, provider: str, model: str):
+    """Như client_for, nhưng dùng model khác cho một lần gọi (không lưu)."""
+    c = client_for(conn, provider)
+    c.model = model
+    return c
+
+
 def list_models(conn, provider: str) -> list[str]:
     c = client_for(conn, provider)
     if PROVIDERS[provider].kind == "claude":

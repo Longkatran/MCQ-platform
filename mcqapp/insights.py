@@ -76,6 +76,10 @@ class InsightError(RuntimeError):
     pass
 
 
+class BusyInsightError(InsightError):
+    """Nhà cung cấp đang quá tải (tạm thời)."""
+
+
 def generate(client, q: dict, language: str = "en", model: str = DEFAULT_MODEL) -> dict:
     """Ask Claude for study notes on one question. Returns the parsed notes (see SCHEMA)."""
     if language == "en":
@@ -91,7 +95,10 @@ def generate(client, q: dict, language: str = "en", model: str = DEFAULT_MODEL) 
         try:
             text = client.generate_json(SYSTEM, prompt, SCHEMA)
         except (GeminiError, LLMError) as e:
-            raise InsightError(str(e)) from e
+            from .gemini import BusyError as GBusy
+            from .openai_compat import BusyError as OBusy
+
+            raise (BusyInsightError if isinstance(e, (GBusy, OBusy)) else InsightError)(str(e)) from e
         return _clean(text, q)
     message = client.beta.messages.create(
         model=model,

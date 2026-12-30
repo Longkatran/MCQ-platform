@@ -6,6 +6,7 @@ if a provider rejects that option the request is retried without it and the JSON
 from __future__ import annotations
 
 import json
+import time
 import re
 import urllib.error
 import urllib.request
@@ -15,13 +16,29 @@ class LLMError(RuntimeError):
     pass
 
 
+class BusyError(LLMError):
+    """Máy chủ quá tải tạm thời: thử lại sau, hoặc dùng model khác."""
+
+
 class OpenAICompatClient:
     def __init__(self, base_url: str, api_key: str, model: str, name: str = "The AI provider", timeout: int = 120,
                  headers: dict | None = None):
         self.base_url, self.api_key, self.model, self.name = base_url.rstrip("/"), api_key, model, name
         self.timeout, self.headers = timeout, headers or {}
 
+    RETRY_WAITS = (2, 4, 8)  # giây chờ trước mỗi lần thử lại khi máy chủ quá tải
+
     def _call(self, method: str, path: str, body: dict | None = None) -> dict:
+        """Gọi API; máy chủ quá tải (500/502/503/504) thì tự thử lại, chờ lâu dần."""
+        for wait in (*self.RETRY_WAITS, None):
+            try:
+                return self._call_once(method, path, body)
+            except BusyError:
+                if wait is None:
+                    raise
+                time.sleep(wait)
+
+    def _call_once(self, method: str, path: str, body: dict | None = None) -> dict:
         req = urllib.request.Request(
             f"{self.base_url}/{path}", method=method,
             data=json.dumps(body).encode() if body is not None else None,
@@ -41,6 +58,9 @@ class OpenAICompatClient:
                 raise LLMError(f"{self.name} did not accept this API key. Check it in ⚙️ Settings.") from e
             if e.code == 402:
                 raise LLMError(f"{self.name}: no credit left on this account.") from e
+            if e.code in (500, 502, 503, 504, 529):
+                raise BusyError(f"{self.name} is very busy right now (its servers are overloaded). This is "
+                                "temporary — try again in a minute.") from e
             if e.code == 429:
                 raise LLMError(f"{self.name}: rate or quota limit reached. Wait a little and try again.") from e
             if e.code == 404:

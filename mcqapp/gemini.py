@@ -6,6 +6,7 @@ Get a free key at https://aistudio.google.com → Get API key.
 from __future__ import annotations
 
 import json
+import time
 import urllib.error
 import urllib.request
 
@@ -15,6 +16,10 @@ API = "https://generativelanguage.googleapis.com/v1beta"
 
 class GeminiError(RuntimeError):
     pass
+
+
+class BusyError(GeminiError):
+    """Máy chủ quá tải tạm thời (503...): thử lại sau, hoặc dùng model khác."""
 
 
 def _openapi_schema(schema: dict) -> dict:
@@ -30,7 +35,19 @@ class GeminiClient:
     def __init__(self, api_key: str, model: str = DEFAULT_MODEL, timeout: int = 90):
         self.api_key, self.model, self.timeout = api_key, model, timeout
 
+    RETRY_WAITS = (2, 4, 8)  # giây chờ trước mỗi lần thử lại khi máy chủ quá tải
+
     def _call(self, method: str, path: str, body: dict | None = None) -> dict:
+        """Gọi API; máy chủ quá tải (500/502/503/504) thì tự thử lại, chờ lâu dần."""
+        for wait in (*self.RETRY_WAITS, None):
+            try:
+                return self._call_once(method, path, body)
+            except BusyError:
+                if wait is None:
+                    raise
+                time.sleep(wait)
+
+    def _call_once(self, method: str, path: str, body: dict | None = None) -> dict:
         req = urllib.request.Request(
             f"{API}/{path}", method=method,
             data=json.dumps(body).encode() if body is not None else None,
@@ -44,6 +61,9 @@ class GeminiClient:
                 msg = json.loads(e.read()).get("error", {}).get("message", "")
             except Exception:
                 msg = ""
+            if e.code in (500, 502, 503, 504):
+                raise BusyError("Gemini is very busy right now (Google's servers are overloaded). This is "
+                                "temporary — try again in a minute.") from e
             if e.code == 429:
                 raise GeminiError("Gemini's free limit was reached. Wait a minute (or until tomorrow for the "
                                   "daily limit) and try again.") from e

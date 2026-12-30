@@ -153,3 +153,52 @@ def test_retired_model_is_replaced_automatically(monkeypatch):
     assert model == "gemini-3.1-flash" and notes["core_concept"] == "c"
     assert ai_keys.model_for(conn, "gemini") == "gemini-3.1-flash"  # lưu lại cho lần sau
     assert "gemini-2.5-flash" in used[0] and "gemini-3.1-flash:" in used[-1]
+
+
+def _busy(req):
+    return urllib.error.HTTPError(req.full_url, 503, "busy", {}, io.BytesIO(
+        b'{"error":{"message":"This model is currently experiencing high demand."}}'))
+
+
+def test_busy_server_is_retried(monkeypatch):
+    monkeypatch.setattr(gemini.time, "sleep", lambda s: None)
+    n = {"calls": 0}
+
+    def fake_urlopen(req, timeout):
+        n["calls"] += 1
+        if n["calls"] < 3:
+            raise _busy(req)
+        return FakeResp(json.dumps({"candidates": [{"finishReason": "STOP",
+                                                    "content": {"parts": [{"text": json.dumps(NOTES)}]}}]}).encode())
+
+    monkeypatch.setattr(gemini.urllib.request, "urlopen", fake_urlopen)
+    assert insights.generate(gemini.GeminiClient("k" * 30), Q)["core_concept"] == "c"
+    assert n["calls"] == 3
+
+
+def test_still_busy_uses_another_model_once(monkeypatch):
+    from mcqapp.ui import ai_keys, insight_view
+
+    monkeypatch.setattr(gemini.time, "sleep", lambda s: None)
+    monkeypatch.setattr(ai_keys, "_secret", lambda name: None)
+    monkeypatch.setattr(insight_view.st, "toast", lambda *a, **k: None)
+    conn = db.connect(":memory:")
+    db.set_setting(conn, "gemini_api_key", "AIza" + "x" * 30)
+    db.set_setting(conn, "gemini_model", "gemini-3.1-flash")
+
+    def fake_urlopen(req, timeout):
+        if req.full_url.split("?")[0].endswith("/models"):
+            return FakeResp(json.dumps({"models": [
+                {"name": f"models/{m}", "supportedGenerationMethods": ["generateContent"]}
+                for m in ("gemini-3.1-flash", "gemini-3.0-flash", "gemini-3.1-pro")]}).encode())
+        if "gemini-3.1-flash:" in req.full_url:
+            raise _busy(req)
+        return FakeResp(json.dumps({"candidates": [{"finishReason": "STOP",
+                                                    "content": {"parts": [{"text": json.dumps(NOTES)}]}}]}).encode())
+
+    monkeypatch.setattr(gemini.urllib.request, "urlopen", fake_urlopen)
+    notes, model = insight_view._generate_with_repair(conn, Q, "en")
+    assert model == "gemini-3.0-flash" and notes["core_concept"] == "c"
+    assert ai_keys.model_for(conn, "gemini") == "gemini-3.1-flash"  # lựa chọn đã lưu không đổi
+    with pytest.raises(insights.BusyInsightError, match="very busy"):  # thông báo dễ hiểu
+        insights.generate(gemini.GeminiClient("k" * 30, "gemini-3.1-flash"), Q)

@@ -32,6 +32,13 @@ def _generate_with_repair(conn, q: dict, language: str):
     try:
         return insights.generate(client or ai_keys.claude_client(conn), q, language,
                                  model or insights.DEFAULT_MODEL), model
+    except insights.BusyInsightError:
+        # model đang quá tải: thử một model khác cùng nhà cung cấp cho lần này (không đổi lựa chọn đã lưu)
+        alt = _alternative_model(conn, provider, model)
+        if not alt:
+            raise
+        st.toast(f"{model} is busy — using {alt} this time.", icon="⏳")
+        return insights.generate(ai_keys.client_for_model(conn, provider, alt), q, language, alt), alt
     except insights.InsightError as e:
         if "not found" not in str(e).lower() or not provider:
             raise
@@ -41,6 +48,16 @@ def _generate_with_repair(conn, q: dict, language: str):
         st.toast(f"Switched to model {new} (the old one is no longer available).", icon="🔁")
         client, model, _ = ai_keys.notes_client(conn)
         return insights.generate(client, q, language, model), model
+
+
+def _alternative_model(conn, provider, current):
+    if not provider or provider == "claude":
+        return None
+    try:
+        models = [m for m in ai_keys.list_models(conn, provider) if m != current]
+    except Exception:
+        return None
+    return ai_keys.pick_model(provider, models)
 
 
 def render_notes(notes: dict, answer: list[str]) -> None:
