@@ -35,19 +35,26 @@ def _has_notes_ai(conn) -> bool:
     return ai_keys.notes_provider(conn) is not None or bool(os.environ.get("ANTHROPIC_AUTH_TOKEN"))
 
 
-def _generate_with_repair(conn, q: dict, language: str):
-    """Tạo ghi chú; nếu model đã bị nhà cung cấp ngừng ("not found"), tự chọn model khác và thử lại một lần."""
+def _generate_with_repair(conn, q: dict, language: str, source: dict | None = None):
+    """Tạo ghi chú (hoặc dịch `source` — ghi chú đã có ở ngôn ngữ khác — nếu được truyền vào).
+
+    Model đã bị ngừng ("not found") → tự chọn model khác; đang quá tải → dùng tạm model khác cho lần này.
+    """
+    def run(client, model):
+        if source is not None:
+            return insights.translate(client, q, source, language, model)
+        return insights.generate(client, q, language, model)
+
     client, model, provider = ai_keys.notes_client(conn)
     try:
-        return insights.generate(client or ai_keys.claude_client(conn), q, language,
-                                 model or insights.DEFAULT_MODEL), model
+        return run(client or ai_keys.claude_client(conn), model or insights.DEFAULT_MODEL), model
     except insights.BusyInsightError:
         # model đang quá tải: thử một model khác cùng nhà cung cấp cho lần này (không đổi lựa chọn đã lưu)
         alt = _alternative_model(conn, provider, model)
         if not alt:
             raise
         st.toast(f"{model} is busy — using {alt} this time.", icon="⏳")
-        return insights.generate(ai_keys.client_for_model(conn, provider, alt), q, language, alt), alt
+        return run(ai_keys.client_for_model(conn, provider, alt), alt), alt
     except insights.InsightError as e:
         if "not found" not in str(e).lower() or not provider:
             raise
@@ -56,7 +63,7 @@ def _generate_with_repair(conn, q: dict, language: str):
             raise
         st.toast(f"Switched to model {new} (the old one is no longer available).", icon="🔁")
         client, model, _ = ai_keys.notes_client(conn)
-        return insights.generate(client, q, language, model), model
+        return run(client, model), model
 
 
 def _alternative_model(conn, provider, current):
@@ -99,12 +106,20 @@ def notes_panel(conn, q: dict, key: str, language: str) -> None:
         if not _has_notes_ai(conn):
             ai_keys.no_key_hint()
             return
-        if not st.button("🧠 Explain it simply", key=f"insight_{key}",
-                         help="Plain-language notes based on the book's answer: concept, trap, memory hook, how to apply"):
+        # đã có bản ở ngôn ngữ kia → dịch bản đó (nhanh hơn, không phân tích lại câu hỏi)
+        other = next((lg for lg in insights.LANGUAGES if lg != language), None)
+        source = db.get_insight(conn, q["id"], other) if other else None
+        if source is not None:
+            label = "🇻🇳 Vietnamese version (translate)" if language == "vi" else "🇬🇧 English version (translate)"
+            tip = "Translate the study notes you already have — faster than writing them again"
+        else:
+            label = "🧠 Explain it simply"
+            tip = "Plain-language notes based on the book's answer: concept, trap, memory hook, how to apply"
+        if not st.button(label, key=f"insight_{key}", help=tip):
             return
-        with st.spinner("Writing study notes (10–30 seconds)..."):
+        with st.spinner("Translating study notes..." if source is not None else "Writing study notes..."):
             try:
-                notes, model = _generate_with_repair(conn, q, language)
+                notes, model = _generate_with_repair(conn, q, language, source)
             except Exception as e:
                 st.error(f"Could not create study notes: {e}")
                 return

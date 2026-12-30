@@ -88,33 +88,52 @@ def generate(client, q: dict, language: str = "en", model: str = DEFAULT_MODEL) 
         lang_rule = ("Write all fields in Vietnamese. Keep the book's technical terms in English "
                      "and add a short Vietnamese gloss where it helps.")
     prompt = f"{_question_block(q)}\n\n{FIELD_GUIDE}\n\n{lang_rule}"
+    return _clean(_ask(client, SYSTEM, prompt, model, effort="medium"), q)
+
+
+TRANSLATE_SYSTEM = """You translate study notes for a multiple-choice exam question. Translate faithfully: keep the \
+meaning, structure and every field exactly; do not add, remove or re-analyse anything. Option labels (A, B, C...) \
+stay unchanged."""
+
+
+def translate(client, q: dict, notes: dict, language: str, model: str = DEFAULT_MODEL) -> dict:
+    """Dịch ghi chú đã có sang ngôn ngữ khác (nhanh hơn viết lại từ đầu). Trả về ghi chú cùng cấu trúc SCHEMA."""
+    if language == "en":
+        rule = "Translate every field into clear, natural English."
+    else:
+        rule = ("Translate every field into natural Vietnamese. Keep technical terms in English and add a short "
+                "Vietnamese gloss in parentheses where it helps.")
+    prompt = f"<notes>\n{json.dumps(notes, ensure_ascii=False)}\n</notes>\n\n{rule}"
+    return _clean(_ask(client, TRANSLATE_SYSTEM, prompt, model, effort="low"), q)
+
+
+def _ask(client, system: str, prompt: str, model: str, effort: str) -> str:
+    """Gửi một yêu cầu, nhận JSON theo SCHEMA (dạng chữ) — dùng chung cho Claude, Gemini và API kiểu OpenAI."""
     from .gemini import GeminiClient, GeminiError
     from .openai_compat import LLMError, OpenAICompatClient
 
     if isinstance(client, (GeminiClient, OpenAICompatClient)):
         try:
-            text = client.generate_json(SYSTEM, prompt, SCHEMA)
+            return client.generate_json(system, prompt, SCHEMA)
         except (GeminiError, LLMError) as e:
             from .gemini import BusyError as GBusy
             from .openai_compat import BusyError as OBusy
 
             raise (BusyInsightError if isinstance(e, (GBusy, OBusy)) else InsightError)(str(e)) from e
-        return _clean(text, q)
     message = client.beta.messages.create(
         model=model,
         max_tokens=4000,
         betas=["server-side-fallback-2026-07-01"],
         fallbacks="default",
-        system=SYSTEM,
-        output_config={"effort": "medium", "format": {"type": "json_schema", "schema": SCHEMA}},
+        system=system,
+        output_config={"effort": effort, "format": {"type": "json_schema", "schema": SCHEMA}},
         messages=[{"role": "user", "content": prompt}],
     )
     if message.stop_reason == "refusal":
         raise InsightError("Claude declined to analyse this question.")
     if message.stop_reason == "max_tokens":
         raise InsightError("The analysis was cut off. Please try again.")
-    text = "".join(b.text for b in message.content if b.type == "text")
-    return _clean(text, q)
+    return "".join(b.text for b in message.content if b.type == "text")
 
 
 def _clean(text: str, q: dict) -> dict:

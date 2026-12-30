@@ -235,3 +235,29 @@ def test_thinking_is_limited_and_dropped_if_unsupported(monkeypatch):
     assert bodies[0]["generationConfig"]["thinkingConfig"] == {"thinkingBudget": 0}  # tắt suy nghĩ cho nhanh
     assert bodies[1]["generationConfig"]["thinkingConfig"] == {"thinkingBudget": 512}  # không cho tắt → mức thấp
     assert "thinkingConfig" not in bodies[2]["generationConfig"]  # vẫn không nhận → bỏ hẳn
+
+
+def test_switching_language_translates_existing_notes(monkeypatch):
+    from mcqapp.ui import ai_keys, insight_view
+
+    monkeypatch.setattr(ai_keys, "_secret", lambda name: None)
+    conn = db.connect(":memory:")
+    db.set_setting(conn, "gemini_api_key", "AIza" + "x" * 30)
+    db.set_setting(conn, "gemini_model", "gemini-3.1-flash")
+    sent = []
+
+    def fake_urlopen(req, timeout):
+        body = json.loads(req.data)
+        sent.append(body)
+        vi = dict(NOTES, core_concept="Ý chính bằng tiếng Việt")
+        return FakeResp(json.dumps({"candidates": [{"finishReason": "STOP",
+                                                    "content": {"parts": [{"text": json.dumps(vi)}]}}]}).encode())
+
+    monkeypatch.setattr(gemini.urllib.request, "urlopen", fake_urlopen)
+    english = dict(NOTES, core_concept="Risk is owned by the business")
+    notes, _ = insight_view._generate_with_repair(conn, Q, "vi", source=english)
+    assert notes["core_concept"] == "Ý chính bằng tiếng Việt"
+    text = sent[0]["contents"][0]["parts"][0]["text"]
+    assert "Risk is owned by the business" in text and "<question>" not in text  # dịch bản có sẵn, không phân tích lại
+    assert "Translate" in sent[0]["systemInstruction"]["parts"][0]["text"]
+    assert [w["label"] for w in notes["why_others_wrong"]] == ["A"]
