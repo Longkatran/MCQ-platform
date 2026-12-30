@@ -26,6 +26,23 @@ def _has_notes_ai(conn) -> bool:
     return ai_keys.notes_provider(conn) is not None or bool(os.environ.get("ANTHROPIC_AUTH_TOKEN"))
 
 
+def _generate_with_repair(conn, q: dict, language: str):
+    """Tạo ghi chú; nếu model đã bị nhà cung cấp ngừng ("not found"), tự chọn model khác và thử lại một lần."""
+    client, model, provider = ai_keys.notes_client(conn)
+    try:
+        return insights.generate(client or ai_keys.claude_client(conn), q, language,
+                                 model or insights.DEFAULT_MODEL), model
+    except insights.InsightError as e:
+        if "not found" not in str(e).lower() or not provider:
+            raise
+        new = ai_keys.repair_model(conn, provider)
+        if not new:
+            raise
+        st.toast(f"Switched to model {new} (the old one is no longer available).", icon="🔁")
+        client, model, _ = ai_keys.notes_client(conn)
+        return insights.generate(client, q, language, model), model
+
+
 def render_notes(notes: dict, answer: list[str]) -> None:
     st.markdown(f"**💡 Core concept** — {notes['core_concept']}")
     st.markdown(f"**✅ Why {', '.join(answer)} is right** — {notes['why_correct']}")
@@ -52,9 +69,7 @@ def notes_panel(conn, q: dict, key: str, language: str) -> None:
             return
         with st.spinner("Writing study notes (10–30 seconds)..."):
             try:
-                client, model, _ = ai_keys.notes_client(conn)
-                notes = insights.generate(client or ai_keys.claude_client(conn), q, language,
-                                          model or insights.DEFAULT_MODEL)
+                notes, model = _generate_with_repair(conn, q, language)
             except Exception as e:
                 st.error(f"Could not create study notes: {e}")
                 return
@@ -99,6 +114,12 @@ def bulk_panel(conn, book_ids) -> None:
         return
     bar = st.progress(0.0, "Starting...")
     ok = failed = 0
+    if provider != "claude":
+        try:  # model đã ngừng → chọn model khác trước khi chạy cả loạt
+            if ai_keys.model_for(conn, provider) not in ai_keys.list_models(conn, provider):
+                ai_keys.repair_model(conn, provider)
+        except Exception:
+            pass
     client, model, _ = ai_keys.notes_client(conn)
     client = client or ai_keys.claude_client(conn)
     model = model or insights.DEFAULT_MODEL

@@ -125,3 +125,31 @@ def test_openai_compat_errors(monkeypatch):
     c = openai_compat.OpenAICompatClient("https://x/v1", "k" * 20, "m", "DeepSeek")
     with pytest.raises(insights.InsightError, match="DeepSeek did not accept"):
         insights.generate(c, Q)
+
+
+def test_retired_model_is_replaced_automatically(monkeypatch):
+    from mcqapp.ui import ai_keys, insight_view
+
+    monkeypatch.setattr(ai_keys, "_secret", lambda name: None)
+    conn = db.connect(":memory:")
+    db.set_setting(conn, "gemini_api_key", "AIza" + "x" * 30)
+    used = []
+
+    def fake_urlopen(req, timeout):
+        if req.full_url.split("?")[0].endswith("/models"):
+            return FakeResp(json.dumps({"models": [
+                {"name": "models/gemini-3.1-flash", "supportedGenerationMethods": ["generateContent"]},
+                {"name": "models/gemini-3.1-flash-lite", "supportedGenerationMethods": ["generateContent"]},
+                {"name": "models/text-embedding-004", "supportedGenerationMethods": ["embedContent"]}]}).encode())
+        used.append(req.full_url)
+        if "gemini-2.5-flash" in req.full_url:
+            raise urllib.error.HTTPError(req.full_url, 404, "gone", {}, io.BytesIO(b'{"error":{"message":"not found"}}'))
+        return FakeResp(json.dumps({"candidates": [{"finishReason": "STOP",
+                                                    "content": {"parts": [{"text": json.dumps(NOTES)}]}}]}).encode())
+
+    monkeypatch.setattr(gemini.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(insight_view.st, "toast", lambda *a, **k: None)
+    notes, model = insight_view._generate_with_repair(conn, Q, "en")
+    assert model == "gemini-3.1-flash" and notes["core_concept"] == "c"
+    assert ai_keys.model_for(conn, "gemini") == "gemini-3.1-flash"  # lưu lại cho lần sau
+    assert "gemini-2.5-flash" in used[0] and "gemini-3.1-flash:" in used[-1]

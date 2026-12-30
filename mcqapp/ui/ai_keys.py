@@ -130,6 +130,48 @@ def list_models(conn, provider: str) -> list[str]:
     return c.list_models()
 
 
+# Ưu tiên khi tự chọn model (model đặt sẵn đã ngừng): mẫu tên theo thứ tự ưu tiên của từng nhà cung cấp
+_PREFER = {
+    "gemini": [r"^gemini-[\d.]+-flash$", r"^gemini-[\d.]+-flash(-latest)?$", r"^gemini-flash-latest$",
+               r"^gemini-[\d.]+-pro$", r"flash", r"gemini"],
+    "openai": [r"^gpt-[\d.]+-mini$", r"^gpt-[\d.o]+-mini$", r"^gpt-[\d.]+$", r"^gpt-"],
+    "groq": [r"llama.*70b.*versatile", r"70b", r"llama"],
+    "mistral": [r"^mistral-small-latest$", r"^mistral-medium-latest$", r"latest$"],
+    "deepseek": [r"^deepseek-chat$", r"chat"],
+    "xai": [r"^grok-[\d.]+-mini$", r"^grok-[\d.]+$", r"grok"],
+    "openrouter": [r"^openrouter/auto$", r":free$"],
+    "claude": [r"^claude-opus", r"^claude-sonnet", r"^claude"],
+}
+_SKIP = r"(embed|tts|audio|image|vision-only|whisper|guard|moderation|aqa|imagen|veo|lite|preview|exp|realtime|search|transcribe|dall-e|babbage|davinci)"
+
+
+def pick_model(pid: str, models: list[str]) -> str | None:
+    """Model nên dùng trong danh sách model thật của khoá: bản mới nhất theo thứ tự ưu tiên."""
+    import re
+
+    def ver(m):  # "gemini-3.1-flash" → (3, 1): số phiên bản lớn hơn = mới hơn
+        return tuple(int(x) for x in re.findall(r"\d+", m.split("/")[-1])[:3])
+
+    cands = [m for m in models if not re.search(_SKIP, m, re.I)] or models
+    for pat in _PREFER.get(pid, []):
+        hit = [m for m in cands if re.search(pat, m.split("/")[-1] if pid != "openrouter" else m, re.I)]
+        if hit:
+            return max(hit, key=ver)
+    return cands[0] if cands else None
+
+
+def repair_model(conn, pid: str) -> str | None:
+    """Model đang đặt không còn: lấy danh sách model thật, chọn model phù hợp và lưu lại. Trả về tên mới."""
+    try:
+        new = pick_model(pid, list_models(conn, pid))
+    except Exception:
+        return None
+    if new and new != model_for(conn, pid):
+        db.set_setting(conn, f"{pid}_model", new)
+        return new
+    return None
+
+
 def notes_client(conn):
     """(client, model, provider) for study notes, or (None, None, None) when no key is set."""
 

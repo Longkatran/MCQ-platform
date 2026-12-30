@@ -83,6 +83,13 @@ def _provider_card(conn, pid: str, active: bool) -> None:
                     return
             st.session_state[f"models_{pid}"] = found
             msg = f"✅ The key works. {len(found)} models available — choose one in the Model box."
+            if found and cur not in found:  # model đặt sẵn đã ngừng hoặc không có với khoá này → tự chọn
+                new = ai_keys.pick_model(pid, found)
+                if new:
+                    db.set_setting(conn, f"{pid}_model", new)
+                    msg += f" Picked **{new}** for you (“{cur}” is not available)."
+                    st.session_state[f"ok_{pid}"] = msg
+                    st.rerun()
             if not models and found:  # vẽ lại để ô Model thành danh sách chọn; giữ thông báo qua lần vẽ lại
                 st.session_state[f"ok_{pid}"] = msg
                 st.rerun()
