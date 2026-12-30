@@ -287,8 +287,16 @@ class _Parser:
                     if self._consumed_next:
                         i = self._index_after_next_nonempty(lines, i)
                     continue
-                # Có vẻ là câu hỏi mới (có phương án theo sau) → quay lại chế độ đọc câu hỏi
-                if self._question_number(line, lines, i) is not None and self._options_follow(lines, i):
+                # Có vẻ là câu hỏi mới (có phương án theo sau) → quay lại chế độ đọc câu hỏi.
+                # Trừ khi nó mang đúng số đáp án kế tiếp (vd câu 100 là câu nối cặp: lời giải có dòng "A. …"
+                # nhưng vẫn là đáp án) → bỏ qua mục đó, vẫn ở phần đáp án.
+                num = self._question_number(line, lines, i)
+                if num is not None and self.last_key_number is not None and \
+                        self.last_key_number < num <= self.last_key_number + 3:
+                    self.last_key_number = num
+                    self.last_entry = None
+                    continue
+                if num is not None and self._options_follow(lines, i):
                     self.mode = "q"
                 else:
                     if self.last_entry is not None:

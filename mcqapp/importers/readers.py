@@ -303,7 +303,9 @@ def _epub_html_to_text(html: str, with_link_share: bool = False):
             elif tag == "li":
                 self.flush()
                 if self.lists and self.lists[-1][0]:
-                    self.lists[-1][1] += 1
+                    v = dict(attrs).get("value") or ""
+                    # <li value="47">: số đánh lại giữa chừng (vd sau đoạn tình huống "For questions 47–49...")
+                    self.lists[-1][1] = int(v) if v.isdigit() else self.lists[-1][1] + 1
                     self.pending = _ol_label(*self.lists[-1][:2])
             if tag in _EPUB_SKIP:
                 self.skip += 1

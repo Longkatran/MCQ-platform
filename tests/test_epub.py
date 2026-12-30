@@ -165,3 +165,29 @@ def test_practice_tests_book_skips_contents_and_matches_every_answer():
                    ("Chapter 9", 1): ["B"], ("Chapter 9", 2): ["B"], ("Chapter 9", 3): ["A"]}
     assert not any("Introduction" in q.stem or "Appendix" in q.stem for q in res.questions)
     assert any(q.chapter == "Chapter 9: Practice Test 1" for q in res.questions)
+
+
+def test_li_value_renumbering_and_matching_answers_in_key():
+    """Như sách CISSP Practice Tests: <li value="3"> sau đoạn tình huống; đáp án nối cặp (dòng "A. …") giữa phụ lục."""
+    ch = """<html><body><h1><span>Chapter 1</span><br/><span>Risk</span></h1><ol class="c">
+<li>First?<ol class="upper-alpha"><li>a1</li><li>a2</li><li>a3</li></ol></li>
+<li>Second?<ol class="upper-alpha"><li>b1</li><li>b2</li><li>b3</li></ol></li></ol>
+<p>For questions 3–4, please refer to the following scenario:</p><p>Some company...</p>
+<ol class="c"><li value="3">Third?<ol class="upper-alpha"><li>c1</li><li>c2</li><li>c3</li></ol></li>
+<li>Match the numbered items with the letters:<ol class="upper-alpha"><li>x</li><li>y</li></ol></li>
+<li>Fifth?<ol class="upper-alpha"><li>e1</li><li>e2</li><li>e3</li></ol></li></ol></body></html>"""
+    ap = """<html><body><h1><span>Appendix</span><br/><span>Answers to Review Questions</span></h1>
+<h2>Chapter 1: Risk</h2><ol class="c"><li>B.  Because.</li><li>C.  Because two.</li><li>A.  Three.</li>
+<li><ol class="upper-alpha"><li>B</li><li>A</li></ol></li><li>C.  Five.</li></ol></body></html>"""
+    opf = """<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0"><manifest>
+<item id="c" href="c01.xhtml" media-type="application/xhtml+xml"/><item id="a" href="b01.xhtml" media-type="application/xhtml+xml"/>
+</manifest><spine><itemref idref="c"/><itemref idref="a"/></spine></package>"""
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("META-INF/container.xml", CONTAINER)
+        z.writestr("OEBPS/content.opf", opf)
+        z.writestr("OEBPS/c01.xhtml", ch)
+        z.writestr("OEBPS/b01.xhtml", ap)
+    res = parse_with_rules("book.epub", buf.getvalue())
+    got = {q.number: q.answer for q in res.questions}
+    assert got == {1: ["B"], 2: ["C"], 3: ["A"], 4: [], 5: ["C"]}  # câu nối cặp (4) không có đáp án đơn

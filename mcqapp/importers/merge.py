@@ -135,7 +135,9 @@ def _finalize(result: ParseResult) -> ParseResult:
             )
     missing = result.n_missing_answer
     if missing:
-        result.warnings.append(f"{missing} questions have no answer — fix them in the Question bank before practising.")
+        result.warnings.append(f"{missing} questions have no single answer (for example matching questions, or the "
+                               "answer was not found). They are not saved unless you untick “Save only questions "
+                               "with an answer” below.")
     return result
 
 
