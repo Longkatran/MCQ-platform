@@ -202,3 +202,35 @@ def test_still_busy_uses_another_model_once(monkeypatch):
     assert ai_keys.model_for(conn, "gemini") == "gemini-3.1-flash"  # lựa chọn đã lưu không đổi
     with pytest.raises(insights.BusyInsightError, match="very busy"):  # thông báo dễ hiểu
         insights.generate(gemini.GeminiClient("k" * 30, "gemini-3.1-flash"), Q)
+
+
+def test_timeout_retried_once_then_friendly(monkeypatch):
+    monkeypatch.setattr(gemini.time, "sleep", lambda s: None)
+    n = {"calls": 0}
+
+    def slow(req, timeout):
+        n["calls"] += 1
+        raise TimeoutError("The read operation timed out")
+
+    monkeypatch.setattr(gemini.urllib.request, "urlopen", slow)
+    with pytest.raises(insights.BusyInsightError, match="took too long"):
+        insights.generate(gemini.GeminiClient("k" * 30), Q)
+    assert n["calls"] == 2  # thử lại đúng một lần (mỗi lần hết giờ đã tốn hơn một phút)
+
+
+def test_thinking_is_limited_and_dropped_if_unsupported(monkeypatch):
+    bodies = []
+
+    def fake(req, timeout):
+        body = json.loads(req.data)
+        bodies.append(body)
+        if "thinkingConfig" in body["generationConfig"]:
+            raise urllib.error.HTTPError(req.full_url, 400, "bad", {}, io.BytesIO(
+                b'{"error":{"message":"Unknown name \\"thinkingConfig\\""}}'))
+        return FakeResp(json.dumps({"candidates": [{"finishReason": "STOP",
+                                                    "content": {"parts": [{"text": json.dumps(NOTES)}]}}]}).encode())
+
+    monkeypatch.setattr(gemini.urllib.request, "urlopen", fake)
+    assert insights.generate(gemini.GeminiClient("k" * 30), Q)["core_concept"] == "c"
+    assert bodies[0]["generationConfig"]["thinkingConfig"] == {"thinkingBudget": 1024}
+    assert "thinkingConfig" not in bodies[1]["generationConfig"]

@@ -22,6 +22,10 @@ class BusyError(GeminiError):
     """Máy chủ quá tải tạm thời (503...): thử lại sau, hoặc dùng model khác."""
 
 
+class SlowError(BusyError):
+    """Hết thời gian chờ câu trả lời."""
+
+
 def _openapi_schema(schema: dict) -> dict:
     """Gemini's responseSchema is an OpenAPI subset: drop keys it does not accept (additionalProperties)."""
     if isinstance(schema, dict):
@@ -32,16 +36,21 @@ def _openapi_schema(schema: dict) -> dict:
 
 
 class GeminiClient:
-    def __init__(self, api_key: str, model: str = DEFAULT_MODEL, timeout: int = 90):
+    def __init__(self, api_key: str, model: str = DEFAULT_MODEL, timeout: int = 75):
         self.api_key, self.model, self.timeout = api_key, model, timeout
 
     RETRY_WAITS = (2, 4, 8)  # giây chờ trước mỗi lần thử lại khi máy chủ quá tải
 
     def _call(self, method: str, path: str, body: dict | None = None) -> dict:
         """Gọi API; máy chủ quá tải (500/502/503/504) thì tự thử lại, chờ lâu dần."""
+        timeouts = 0
         for wait in (*self.RETRY_WAITS, None):
             try:
                 return self._call_once(method, path, body)
+            except SlowError:
+                timeouts += 1  # mỗi lần hết giờ đã tốn cả phút: chỉ thử lại một lần
+                if timeouts > 1 or wait is None:
+                    raise
             except BusyError:
                 if wait is None:
                     raise
@@ -72,8 +81,13 @@ class GeminiClient:
             if e.code == 404:
                 raise GeminiError(f"Gemini model “{self.model}” was not found. Choose another in ⚙️ Settings.") from e
             raise GeminiError(f"Gemini error {e.code}: {msg or e.reason}") from e
-        except urllib.error.URLError as e:
-            raise GeminiError(f"Could not reach Gemini: {e.reason}") from e
+        except (TimeoutError, OSError) as e:
+            if isinstance(e, TimeoutError) or "timed out" in str(e):
+                raise SlowError("Gemini took too long to answer (its servers are probably busy). "
+                                "Try again in a minute.") from e
+            if isinstance(e, urllib.error.URLError):
+                raise GeminiError(f"Could not reach Gemini: {e.reason}") from e
+            raise GeminiError(f"Could not reach Gemini: {e}") from e
 
     def list_models(self) -> list[str]:
         data = self._call("GET", "models?pageSize=1000")
@@ -85,12 +99,21 @@ class GeminiClient:
         self._call("GET", f"models/{self.model}")
 
     def generate_json(self, system: str, prompt: str, schema: dict, max_tokens: int = 4000) -> str:
-        data = self._call("POST", f"models/{self.model}:generateContent", {
+        body = {
             "systemInstruction": {"parts": [{"text": system}]},
             "contents": [{"role": "user", "parts": [{"text": prompt}]}],
             "generationConfig": {"responseMimeType": "application/json",
-                                 "responseSchema": _openapi_schema(schema), "maxOutputTokens": max_tokens},
-        })
+                                 "responseSchema": _openapi_schema(schema), "maxOutputTokens": max_tokens + 1024,
+                                 # model mới "suy nghĩ" trước khi trả lời: giới hạn lại cho nhanh (đủ để giải thích)
+                                 "thinkingConfig": {"thinkingBudget": 1024}},
+        }
+        try:
+            data = self._call("POST", f"models/{self.model}:generateContent", body)
+        except GeminiError as e:
+            if "thinking" not in str(e).lower():
+                raise
+            body["generationConfig"].pop("thinkingConfig")  # model không nhận tuỳ chọn này → bỏ đi
+            data = self._call("POST", f"models/{self.model}:generateContent", body)
         cands = data.get("candidates") or []
         if not cands:
             reason = (data.get("promptFeedback") or {}).get("blockReason", "no answer")

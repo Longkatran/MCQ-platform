@@ -20,6 +20,10 @@ class BusyError(LLMError):
     """Máy chủ quá tải tạm thời: thử lại sau, hoặc dùng model khác."""
 
 
+class SlowError(BusyError):
+    """Hết thời gian chờ câu trả lời."""
+
+
 class OpenAICompatClient:
     def __init__(self, base_url: str, api_key: str, model: str, name: str = "The AI provider", timeout: int = 120,
                  headers: dict | None = None):
@@ -30,9 +34,14 @@ class OpenAICompatClient:
 
     def _call(self, method: str, path: str, body: dict | None = None) -> dict:
         """Gọi API; máy chủ quá tải (500/502/503/504) thì tự thử lại, chờ lâu dần."""
+        timeouts = 0
         for wait in (*self.RETRY_WAITS, None):
             try:
                 return self._call_once(method, path, body)
+            except SlowError:
+                timeouts += 1  # mỗi lần hết giờ đã tốn cả phút: chỉ thử lại một lần
+                if timeouts > 1 or wait is None:
+                    raise
             except BusyError:
                 if wait is None:
                     raise
@@ -66,8 +75,13 @@ class OpenAICompatClient:
             if e.code == 404:
                 raise LLMError(f"{self.name}: model “{self.model}” was not found. Pick another in ⚙️ Settings.") from e
             raise LLMError(f"{self.name} error {e.code}: {msg or e.reason}", e.code) from e
-        except urllib.error.URLError as e:
-            raise LLMError(f"Could not reach {self.name}: {e.reason}") from e
+        except (TimeoutError, OSError) as e:
+            if isinstance(e, TimeoutError) or "timed out" in str(e):
+                raise SlowError(f"{self.name} took too long to answer (its servers are probably busy). "
+                                "Try again in a minute.") from e
+            if isinstance(e, urllib.error.URLError):
+                raise LLMError(f"Could not reach {self.name}: {e.reason}") from e
+            raise LLMError(f"Could not reach {self.name}: {e}") from e
 
     def list_models(self) -> list[str]:
         data = self._call("GET", "models")
