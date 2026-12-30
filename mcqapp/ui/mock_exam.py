@@ -16,12 +16,11 @@ STATE = "mock"
 
 def render():
     conn = get_conn()
-    book_ids = book_filter_sidebar(conn)
     st.session_state["_notes_lang"] = notes_language()
     st.title("📝 Mock exam")
     m = st.session_state.get(STATE)
     if m is None:
-        _setup(conn, book_ids)
+        _setup(conn, book_filter_sidebar(conn, main=True))  # chọn sách ngay đầu trang
     elif m.get("submitted"):
         _results(conn, m)
     else:
@@ -40,6 +39,9 @@ def _setup(conn, book_ids):
     if not pool:
         st.info("No questions with a verified answer yet. Go to **Import a book** first.")
         return
+    if len({q["book_id"] for q in pool}) > 1:
+        st.warning("You are using **several books** at once. For an exam that feels like the real one, pick "
+                   "just one book in **📚 Question bank** above.", icon="📚")
     weights = exam.chapter_weights(pool)
     with st.form("mock_setup"):
         preset = st.radio("Exam", list(exam.PRESETS), format_func=lambda k: exam.PRESETS[k][0])

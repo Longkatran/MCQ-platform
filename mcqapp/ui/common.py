@@ -52,16 +52,38 @@ def storage_badge() -> None:
         )
 
 
-def book_filter_sidebar(conn) -> list[int] | None:
-    """Bộ lọc sách dùng chung ở thanh bên. Trả về None nếu chọn tất cả."""
+def book_filter_sidebar(conn, main: bool = False) -> list[int] | None:
+    """Chọn sách (ngân hàng câu hỏi), dùng chung cho mọi trang. Trả về None nếu chọn tất cả.
+
+    main=True: hiện ngay đầu trang (Practice, Mock exam, Flashcards) thay vì ở thanh bên.
+    Lựa chọn được nhớ qua các trang (kể cả khi ô chọn không được vẽ, vd lúc đang làm bài).
+    """
     books = db.list_books(conn)
     if not books:
         return None
     options = {b["id"]: f"{b['title']} ({b['n_questions']} questions)" for b in books}
-    chosen = st.sidebar.multiselect(
-        "Books", list(options), format_func=options.get, key="book_filter", placeholder="All books"
+    # Hai ô (đầu trang / thanh bên) là hai widget riêng; lựa chọn chung nằm ở _book_ids và được chép
+    # vào ô trước khi vẽ, nên chuyển trang không làm mất lựa chọn.
+    key = "book_filter_main" if main else "book_filter"
+    saved = [i for i in st.session_state.get("_book_ids", []) if i in options]
+    st.session_state["_book_ids"] = saved
+    st.session_state[key] = saved
+
+    def _changed():
+        st.session_state["_book_ids"] = st.session_state[key]
+
+    where = st if main else st.sidebar
+    chosen = where.multiselect(
+        "📚 Question bank (book)" if main else "Books", list(options), format_func=options.get,
+        key=key, on_change=_changed, placeholder=f"All books ({sum(b['n_questions'] for b in books)} questions)",
+        help="Pick the book(s) to practise from. Leave empty to use every book.",
     )
     return chosen or None
+
+
+def saved_books() -> list[int] | None:
+    """Sách đã chọn, khi không vẽ ô chọn (vd đang làm bài)."""
+    return st.session_state.get("_book_ids") or None
 
 
 def pct(x) -> str:

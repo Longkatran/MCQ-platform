@@ -14,12 +14,11 @@ STATE = "practice"
 
 def render():
     conn = get_conn()
-    book_ids = book_filter_sidebar(conn)
     st.session_state["_notes_lang"] = notes_language()
     st.title("✍️ Practice")
     p = st.session_state.get(STATE)
     if p is None:
-        _setup(conn, book_ids)
+        _setup(conn, book_filter_sidebar(conn, main=True))  # chọn sách ngay đầu trang
     elif p["idx"] >= len(p["ids"]):
         _summary(conn, p)
     else:
