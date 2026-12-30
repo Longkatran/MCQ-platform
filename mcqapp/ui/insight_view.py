@@ -15,11 +15,20 @@ MODELS = {
 
 
 def notes_language() -> str:
-    """Sidebar setting shared by all pages: language of the study notes."""
-    return st.sidebar.radio(
-        "Study notes language", list(insights.LANGUAGES), format_func=insights.LANGUAGES.get,
-        key="notes_lang", horizontal=True,
-    )
+    """Sidebar setting shared by all pages: language of the study notes (saved, so it is kept next time)."""
+    from .common import get_conn
+
+    conn = get_conn()
+    langs = list(insights.LANGUAGES)
+    if "notes_lang" not in st.session_state:
+        saved = db.get_setting(conn, "notes_lang")
+        st.session_state["notes_lang"] = saved if saved in langs else "en"
+
+    def _save():
+        db.set_setting(conn, "notes_lang", st.session_state["notes_lang"])
+
+    return st.sidebar.radio("Study notes language", langs, format_func=insights.LANGUAGES.get,
+                            key="notes_lang", horizontal=True, on_change=_save)
 
 
 def _has_notes_ai(conn) -> bool:
@@ -60,16 +69,25 @@ def _alternative_model(conn, provider, current):
     return ai_keys.pick_model(provider, models)
 
 
-def render_notes(notes: dict, answer: list[str]) -> None:
-    st.markdown(f"**💡 Core concept** — {notes['core_concept']}")
-    st.markdown(f"**✅ Why {', '.join(answer)} is right** — {notes['why_correct']}")
+HEADINGS = {
+    "en": {"core": "Core concept", "right": "Why {a} is right", "others": "Why the others are wrong",
+           "trap": "Exam trap", "hook": "Memory hook", "work": "Apply it at work", "rule": "Rule of thumb"},
+    "vi": {"core": "Ý chính", "right": "Vì sao {a} đúng", "others": "Vì sao các đáp án khác sai",
+           "trap": "Bẫy trong đề", "hook": "Mẹo ghi nhớ", "work": "Áp dụng trong công việc", "rule": "Quy tắc nhanh"},
+}
+
+
+def render_notes(notes: dict, answer: list[str], language: str = "en") -> None:
+    h = HEADINGS.get(language, HEADINGS["en"])
+    st.markdown(f"**💡 {h['core']}** — {notes['core_concept']}")
+    st.markdown(f"**✅ {h['right'].format(a=', '.join(answer))}** — {notes['why_correct']}")
     if notes.get("why_others_wrong"):
         lines = "\n".join(f"- **{w['label']}** — {w['reason']}" for w in notes["why_others_wrong"])
-        st.markdown(f"**❌ Why the others are wrong**\n{lines}")
-    st.markdown(f"**⚠️ Exam trap** — {notes['exam_trap']}")
-    st.markdown(f"**🧷 Memory hook**\n> {notes['memory_hook']}")
-    st.markdown(f"**🏢 Apply it at work** — {notes['apply_at_work']}")
-    st.markdown(f"**📏 Rule of thumb** — {notes['rule_of_thumb']}")
+        st.markdown(f"**❌ {h['others']}**\n{lines}")
+    st.markdown(f"**⚠️ {h['trap']}** — {notes['exam_trap']}")
+    st.markdown(f"**🧷 {h['hook']}**\n> {notes['memory_hook']}")
+    st.markdown(f"**🏢 {h['work']}** — {notes['apply_at_work']}")
+    st.markdown(f"**📏 {h['rule']}** — {notes['rule_of_thumb']}")
 
 
 def notes_panel(conn, q: dict, key: str, language: str) -> None:
@@ -93,7 +111,7 @@ def notes_panel(conn, q: dict, key: str, language: str) -> None:
         db.save_insight(conn, q["id"], language, notes, model)
         st.rerun()  # hiện bản đã lưu, ẩn nút tạo
     with st.container(border=True):
-        render_notes(notes, q["answer"])
+        render_notes(notes, q["answer"], language)
         if st.button("↻ Rewrite", key=f"insight_redo_{key}", help="Discard these notes and write new ones"):
             db.delete_insight(conn, q["id"], language)
             st.rerun()
