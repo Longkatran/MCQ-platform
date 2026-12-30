@@ -104,15 +104,21 @@ class GeminiClient:
             "contents": [{"role": "user", "parts": [{"text": prompt}]}],
             "generationConfig": {"responseMimeType": "application/json",
                                  "responseSchema": _openapi_schema(schema), "maxOutputTokens": max_tokens + 1024,
-                                 # model mới "suy nghĩ" trước khi trả lời: giới hạn lại cho nhanh (đủ để giải thích)
-                                 "thinkingConfig": {"thinkingBudget": 1024}},
+                                 # model mới "suy nghĩ" trước khi trả lời; viết giải thích không cần → tắt cho nhanh
+                                 "thinkingConfig": {"thinkingBudget": 0}},
         }
-        try:
-            data = self._call("POST", f"models/{self.model}:generateContent", body)
-        except GeminiError as e:
-            if "thinking" not in str(e).lower():
-                raise
-            body["generationConfig"].pop("thinkingConfig")  # model không nhận tuỳ chọn này → bỏ đi
+        for fallback in ({"thinkingBudget": 512}, None):  # model không cho tắt → mức thấp → bỏ tuỳ chọn
+            try:
+                data = self._call("POST", f"models/{self.model}:generateContent", body)
+                break
+            except GeminiError as e:
+                if "thinking" not in str(e).lower() or isinstance(e, BusyError):
+                    raise
+                if fallback is None:
+                    body["generationConfig"].pop("thinkingConfig", None)
+                else:
+                    body["generationConfig"]["thinkingConfig"] = fallback
+        else:
             data = self._call("POST", f"models/{self.model}:generateContent", body)
         cands = data.get("candidates") or []
         if not cands:

@@ -232,5 +232,6 @@ def test_thinking_is_limited_and_dropped_if_unsupported(monkeypatch):
 
     monkeypatch.setattr(gemini.urllib.request, "urlopen", fake)
     assert insights.generate(gemini.GeminiClient("k" * 30), Q)["core_concept"] == "c"
-    assert bodies[0]["generationConfig"]["thinkingConfig"] == {"thinkingBudget": 1024}
-    assert "thinkingConfig" not in bodies[1]["generationConfig"]
+    assert bodies[0]["generationConfig"]["thinkingConfig"] == {"thinkingBudget": 0}  # tắt suy nghĩ cho nhanh
+    assert bodies[1]["generationConfig"]["thinkingConfig"] == {"thinkingBudget": 512}  # không cho tắt → mức thấp
+    assert "thinkingConfig" not in bodies[2]["generationConfig"]  # vẫn không nhận → bỏ hẳn
