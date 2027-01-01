@@ -6,7 +6,16 @@ import json
 from ..models import Option, ParsedQuestion, ParseResult
 from .merge import dedupe, merge_answers
 from .readers import SUPPORTED_EXTENSIONS, ocr_available, pdf_page_count, pdf_text_ratio, read_pages
-from .rule_parser import parse_pages
+from .quality import Quality, assess
+from .rule_parser import DEFAULT_OPTIONS, ParseOptions, parse_pages
+
+# Các cách tách câu thử thêm khi cách mặc định cho kết quả kém. Mỗi cách tương ứng một lỗi đã gặp thật.
+ALTERNATIVES = [
+    ParseOptions("keep page headers", strip_running=False),  # dòng "lặp ở đầu trang" thật ra là nội dung
+    ParseOptions("strict answer key", key_jump=0),  # sách có câu hỏi mới chen ngay sau bảng đáp án
+    ParseOptions("separate title lines", title_after_chapter=False),
+]
+SCORE_SLACK = 20  # cách khác chỉ được chọn khi điểm không kém cách mặc định quá mức này (câu thật chưa có đáp án cũng làm giảm điểm)
 
 __all__ = ["SUPPORTED_EXTENSIONS", "ocr_available", "pdf_page_count", "parse_with_rules", "parse_with_ai", "parse_json", "pdf_text_ratio", "read_pages"]
 
@@ -14,11 +23,11 @@ __all__ = ["SUPPORTED_EXTENSIONS", "ocr_available", "pdf_page_count", "parse_wit
 def parse_with_rules(filename: str, data: bytes, page_range=None, ocr_lang: str | None = "eng+vie",
                      on_progress=None) -> ParseResult:
     pages = read_pages(filename, data, page_range=page_range, ocr_lang=ocr_lang, on_progress=on_progress)
-    result = parse_pages(pages)
-    result = merge_answers(result)
+    result, quality = best_parse(filename, data, pages)
     from .verify import apply_answer_checks
 
     apply_answer_checks(result, pages)
+    result.quality = quality
     if result.n_needs_review:
         result.warnings.append(
             f"{result.n_needs_review} questions have an uncertain answer (OCR) — check the original image and confirm "
@@ -32,6 +41,38 @@ def parse_with_rules(filename: str, data: bytes, page_range=None, ocr_lang: str 
     if not result.questions:
         result.warnings.insert(0, "No questions found in a recognized format. Try AI mode.")
     return result
+
+
+def _parse(pages, options: ParseOptions) -> tuple[ParseResult, Quality]:
+    result = merge_answers(parse_pages(pages, options))
+    return result, assess(result)
+
+
+def best_parse(filename: str, data: bytes, pages) -> tuple[ParseResult, Quality]:
+    """Tách câu theo mọi cách (file chỉ đọc một lần), giữ cách tìm được nhiều câu CÓ ĐÁP ÁN nhất.
+
+    Chỉ xét tỉ lệ là chưa đủ: một cách đọc có thể bỏ sót hẳn cả loạt câu mà tỉ lệ vẫn đẹp. Cách khác chỉ thắng
+    khi điểm chất lượng không kém cách mặc định quá SCORE_SLACK (tránh chọn cách "tìm được nhiều" nhưng toàn rác).
+    """
+    default = _parse(pages, DEFAULT_OPTIONS)
+    candidates = [(o.name, o, pages) for o in ALTERNATIVES]
+    if filename.lower().endswith(".epub"):  # EPUB: thử cả khi không tự đánh số danh sách
+        candidates.append(("no automatic list numbers", DEFAULT_OPTIONS, read_pages(filename, data, list_numbers=False)))
+
+    def rank(res):
+        r, q = res
+        return (sum(x.has_answer for x in r.questions), q.score)
+
+    best, best_name = default, DEFAULT_OPTIONS.name
+    for name, opt, pg in candidates:
+        res = _parse(pg, opt)
+        if res[1].score >= default[1].score - SCORE_SLACK and rank(res) > rank(best):
+            best, best_name = res, name
+    if best_name != DEFAULT_OPTIONS.name:
+        gained = rank(best)[0] - rank(default)[0]
+        best[0].warnings.insert(0, f"Read with an alternative setting (“{best_name}”): it found {gained} more "
+                                   "questions with an answer than the usual way.")
+    return best
 
 
 def parse_with_ai(filename: str, data: bytes, model: str, on_progress=None, page_range=None,

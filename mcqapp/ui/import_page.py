@@ -153,11 +153,7 @@ def render():
     st.subheader("Preview")
     st.dataframe(df, width="stretch", height=380, hide_index=True)
 
-    with st.expander("Check by chapter"):
-        by_ch = df.groupby("Chapter", sort=False).agg(
-            Questions=("Question", "size"), Missing_answer=("Answer", lambda s: (s == "❌ missing").sum())
-        )
-        st.dataframe(by_ch, width="stretch")
+    _reading_report(result)
 
     st.subheader("Save to question bank")
     title = st.text_input("Book title", value=Path(up.name).stem.replace("_", " ").replace("-", " ").strip())
@@ -235,3 +231,27 @@ After reading, you always get a preview, and you can edit any question in the **
 **JSON** files exported from the app (or with the same structure) can be imported again.
 """
         )
+
+
+def _reading_report(result) -> None:
+    """Báo cáo đọc sách: điểm chất lượng, vấn đề phát hiện được và từng chương (số câu, đáp án, số bị nhảy/lặp)."""
+    from ..importers.quality import assess, describe_numbers
+
+    q = result.quality or assess(result)
+    icon = "✅" if q.score >= 90 else ("⚠️" if q.score >= 70 else "❌")
+    with st.expander(f"{icon} Reading report — quality {q.score}/100", expanded=q.score < 90):
+        st.caption("How well the book was read. 90+ is good. Low scores usually mean answers were matched to the "
+                   "wrong questions, or part of the book was not recognised.")
+        for issue in q.issues[:8]:
+            st.warning(issue, icon="⚠️")
+        rows = [{
+            "Chapter": c.chapter,
+            "Questions": c.questions,
+            "With answer": c.answered,
+            "Status": "✅" if c.answered == c.questions and not c.repeated_numbers
+                      else ("⚠️" if c.answered >= 0.9 * c.questions else "❌"),
+            "No answer (question numbers)": describe_numbers(c.unanswered_numbers),
+            "Numbers missing": describe_numbers(c.missing_numbers),
+            "Numbers repeated": describe_numbers(c.repeated_numbers),
+        } for c in q.chapters]
+        st.dataframe(pd.DataFrame(rows), width="stretch", hide_index=True)

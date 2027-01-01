@@ -57,6 +57,7 @@ class ParseResult:
     questions: list[ParsedQuestion]
     answer_entries: list[AnswerEntry] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
+    quality: object | None = None  # importers.quality.Quality: điểm và báo cáo từng chương
 
     @property
     def n_missing_answer(self) -> int:

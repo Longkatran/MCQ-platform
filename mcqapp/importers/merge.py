@@ -110,10 +110,18 @@ def _drop_unanswered_duplicates(result: ParseResult) -> None:
     def is_dup(key: str) -> bool:
         if key in exact:
             return True
-        # so gần đúng: bản in lại qua OCR thường lệch vài ký tự
+        # so gần đúng: bản in lại qua OCR thường lệch vài ký tự.
+        # Dựng chỉ mục cho `key` một lần (set_seq2) rồi đổi câu so sánh (set_seq1) — nhanh hơn nhiều lần;
+        # bỏ qua ngay các câu dài/ngắn hơn hẳn (không thể giống > 90%).
+        sm = SequenceMatcher(None, autojunk=False)
+        sm.set_seq2(key)
+        n = len(key)
         for other in answered:
-            sm = SequenceMatcher(None, key, other, autojunk=False)
-            if sm.real_quick_ratio() > 0.9 and sm.quick_ratio() > 0.9 and sm.ratio() > 0.9:
+            m = len(other)
+            if 2 * min(n, m) / max(n + m, 1) <= 0.9:
+                continue
+            sm.set_seq1(other)
+            if sm.quick_ratio() > 0.9 and sm.ratio() > 0.9:
                 return True
         return False
 

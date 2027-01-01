@@ -17,6 +17,7 @@ và bảng đáp án / lời giải tách riêng ở cuối chương hoặc cu�
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 
 from ..models import AnswerEntry, Option, ParsedQuestion, ParseResult
 from .readers import Page
@@ -97,8 +98,22 @@ def _join(a: str, b: str) -> str:
     return a + " " + b
 
 
+@dataclass(frozen=True)
+class ParseOptions:
+    """Các lựa chọn khi tách câu. Mặc định hợp với phần lớn sách; khi kết quả kém, app thử các biến thể khác
+    (xem importers.parse_with_rules) và giữ cách cho điểm cao nhất."""
+    name: str = "default"
+    strip_running: bool = True  # bỏ dòng lặp ở đầu/cuối trang (tiêu đề sách, số trang...)
+    key_jump: int = 3  # trong bảng đáp án: số câu được phép nhảy mà vẫn coi là đáp án (0 = thoát ngay)
+    title_after_chapter: bool = True  # "Chapter 9" rồi dòng "Practice Test 1" = tên chương
+
+
+DEFAULT_OPTIONS = ParseOptions()
+
+
 class _Parser:
-    def __init__(self) -> None:
+    def __init__(self, options: ParseOptions = DEFAULT_OPTIONS) -> None:
+        self.opt = options
         self.questions: list[ParsedQuestion] = []
         self.entries: list[AnswerEntry] = []
         self.warnings: list[str] = []
@@ -245,7 +260,7 @@ class _Parser:
                 continue
 
             m = SECTION_HEADING_RE.search(line) if len(line.strip()) <= 45 else None
-            if m and getattr(self, "chapter_line_at", -1) == i - 1 and self.chapter_key \
+            if m and self.opt.title_after_chapter and getattr(self, "chapter_line_at", -1) == i - 1 and self.chapter_key \
                     and self.chapter_key[0] != "section" and ":" not in self.chapter:
                 # "Chapter 9" rồi xuống dòng "Practice Test 1": đó là tên của chương, không phải phần mới
                 self.chapter = f"{self.chapter}: {line.strip()}"
@@ -291,8 +306,8 @@ class _Parser:
                 # Trừ khi nó mang đúng số đáp án kế tiếp (vd câu 100 là câu nối cặp: lời giải có dòng "A. …"
                 # nhưng vẫn là đáp án) → bỏ qua mục đó, vẫn ở phần đáp án.
                 num = self._question_number(line, lines, i)
-                if num is not None and self.last_key_number is not None and \
-                        self.last_key_number < num <= self.last_key_number + 3:
+                if num is not None and self.last_key_number is not None and self.opt.key_jump and \
+                        self.last_key_number < num <= self.last_key_number + self.opt.key_jump:
                     self.last_key_number = num
                     self.last_entry = None
                     continue
@@ -503,6 +518,10 @@ _CHAPTER_ANYWHERE_RE = re.compile(CHAPTER_RE.pattern.replace("^\\s*", "(?:^|\\s)
 
 def _strip_edge_junk(line: str) -> str:
     """'Gast Seem, DOMAIN 1—GOVERNANCE' (logo bị OCR thành chữ rác) → 'DOMAIN 1—GOVERNANCE'."""
+    # Dòng bắt đầu như câu hỏi/phương án ("1. ...", "Question 3 ...", "A. ...") là nội dung thật, kể cả khi
+    # trong đề có chữ "chapter 1"/"domain 2" — không được cắt (lỗi cũ làm mất câu ở đầu/cuối trang).
+    if QUESTION_RE.match(line) or BARE_QUESTION_RE.match(line) or OPTION_RE.match(line):
+        return line
     m = _CHAPTER_ANYWHERE_RE.search(line)
     if m and 0 < m.start() <= 30:
         return line[m.start():].strip()
@@ -520,14 +539,17 @@ def _similar(a: str, b: str) -> bool:
     return SequenceMatcher(None, a, b, autojunk=False).ratio() >= 0.8
 
 
-def parse_pages(pages: list[Page]) -> ParseResult:
+def parse_pages(pages: list[Page], options: ParseOptions = DEFAULT_OPTIONS) -> ParseResult:
+    import copy
+
+    pages = copy.deepcopy(pages)  # không sửa trang gốc: có thể cần tách lại theo cách khác
     for p in pages:
         cleaned = [ln for ln in (_clean_ocr_line(x) for x in p.text.splitlines()) if not _is_noise(ln)]
         nonempty = [i for i, ln in enumerate(cleaned) if ln.strip()]
         for i in nonempty[:EDGE_LINES] + nonempty[-EDGE_LINES:]:
             cleaned[i] = _strip_edge_junk(cleaned[i])
         p.text = "\n".join(cleaned)
-    running = _running_lines(pages)
+    running = _running_lines(pages) if options.strip_running else set()
     lines: list[tuple[int, str]] = []
     for p in pages:
         raw = p.text.splitlines()
@@ -539,7 +561,7 @@ def parse_pages(pages: list[Page]) -> ParseResult:
                 if k in running or (len(k) <= 80 and any(_similar(k, r) for r in running)):
                     continue
             lines.append((p.number, ln))
-    parser = _Parser()
+    parser = _Parser(options)
     parser.run(lines)
     return ParseResult(parser.questions, parser.entries, parser.warnings)
 

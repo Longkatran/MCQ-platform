@@ -23,6 +23,7 @@ def read_pages(
     page_range: tuple[int, int] | None = None,
     ocr_lang: str | None = "eng+vie",
     on_progress=None,
+    list_numbers: bool = True,
 ) -> list[Page]:
     """Đọc chữ theo trang.
 
@@ -36,7 +37,7 @@ def read_pages(
     if ext == ".docx":
         return [Page(1, _read_docx(data))]
     if ext == ".epub":
-        return _read_epub(data)
+        return _read_epub(data, list_numbers)
     if ext in (".txt", ".md"):
         return [Page(1, _decode(data))]
     raise ValueError(f"{ext} files are not supported. Use: {', '.join(SUPPORTED_EXTENSIONS)}")
@@ -190,7 +191,7 @@ _EPUB_BOLD = {"b", "strong", "u"}
 _EPUB_SKIP = {"script", "style", "head", "title", "nav"}  # <nav>: mục lục
 
 
-def _read_epub(data: bytes) -> list[Page]:
+def _read_epub(data: bytes, list_numbers: bool = True) -> list[Page]:
     """Đọc EPUB theo thứ tự đọc của sách (spine). Mỗi tệp chương = một "trang"."""
     import posixpath
     import zipfile
@@ -222,7 +223,7 @@ def _read_epub(data: bytes) -> list[Page]:
         path = posixpath.normpath(posixpath.join(base, item.get("href").split("#")[0]))
         if path not in names:
             continue
-        text, link_share = _epub_html_to_text(_decode(z.read(path)), with_link_share=True)
+        text, link_share = _epub_html_to_text(_decode(z.read(path)), with_link_share=True, list_numbers=list_numbers)
         if link_share > 0.5:
             continue  # phần lớn chữ là đường link: trang mục lục, danh mục hình/bảng...
         if text.strip():
@@ -253,7 +254,7 @@ def _ol_label(kind: str, n: int) -> str:
     return f"{chr(ord('A') + n - 1)}." if kind == "A" and 1 <= n <= 26 else f"{n}."
 
 
-def _epub_html_to_text(html: str, with_link_share: bool = False):
+def _epub_html_to_text(html: str, with_link_share: bool = False, list_numbers: bool = True):
     """HTML của một chương → các dòng chữ: mỗi đoạn/khối một dòng; phương án in đậm cả dòng → thêm dấu *."""
     from html.parser import HTMLParser
 
@@ -306,7 +307,8 @@ def _epub_html_to_text(html: str, with_link_share: bool = False):
                     v = dict(attrs).get("value") or ""
                     # <li value="47">: số đánh lại giữa chừng (vd sau đoạn tình huống "For questions 47–49...")
                     self.lists[-1][1] = int(v) if v.isdigit() else self.lists[-1][1] + 1
-                    self.pending = _ol_label(*self.lists[-1][:2])
+                    if list_numbers:  # tắt được: sách đã ghi sẵn số trong chữ mà danh sách lại đánh số khác
+                        self.pending = _ol_label(*self.lists[-1][:2])
             if tag in _EPUB_SKIP:
                 self.skip += 1
             elif tag in _EPUB_BLOCK or tag == "br":
